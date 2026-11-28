@@ -78,7 +78,7 @@ class PersistenceLayerTest {
                 .and(StockMovementSpecification.materialIdEquals(materialId))
                 .and(StockMovementSpecification.occurredAtFrom(Instant.parse("2026-08-01T00:00:00Z")))
                 .and(StockMovementSpecification.occurredAtTo(Instant.parse("2026-08-31T23:59:59Z")))
-                .and(StockMovementSpecification.createdByContains("planner"));
+                .and(StockMovementSpecification.createdByEquals("planner"));
         Specification<Reservation> reservationSpecification = Specification.where(ReservationSpecification.warehouseIdEquals(warehouseId))
                 .and(ReservationSpecification.statusEquals(ReservationStatus.ACTIVE))
                 .and(ReservationSpecification.projectIdEquals(projectId))

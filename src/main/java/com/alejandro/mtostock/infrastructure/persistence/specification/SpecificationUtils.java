@@ -39,6 +39,18 @@ public final class SpecificationUtils {
         return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get(association).get("id"), id);
     }
 
+    /**
+     * El texto tal cual, recortado: sin {@code lower(...)} ni comodines, para que lo sirva el indice de
+     * la columna. En blanco no filtra.
+     */
+    public static <T> Specification<T> equalsText(String attribute, String value) {
+        String normalizedValue = normalize(value);
+        if (normalizedValue == null) {
+            return alwaysTrue();
+        }
+        return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get(attribute), normalizedValue);
+    }
+
     public static <T> Specification<T> containsIgnoreCase(String attribute, String value) {
         String normalizedValue = normalize(value);
         if (normalizedValue == null) {

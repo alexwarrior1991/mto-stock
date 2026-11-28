@@ -172,7 +172,7 @@ public class StockMovementController {
             @Parameter(description = "Material UUID filter") @RequestParam(required = false) UUID materialId,
             @Parameter(description = "Inclusive movement date-time lower bound") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dateFrom,
             @Parameter(description = "Inclusive movement date-time upper bound") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dateTo,
-            @Parameter(description = "Audit user filter", example = "warehouse.operator") @RequestParam(required = false) String user,
+            @Parameter(description = "Audit user filter: the exact username that registered the movement, trimmed and case-sensitive", example = "warehouse.operator") @RequestParam(required = false) String user,
             @PageableDefault(size = 20) Pageable pageable) {
         LOGGER.debug("HTTP request to search stock movements");
         return ResponseEntity.ok(stockMovementService.search(movementType, warehouseId, projectId, materialId, dateFrom, dateTo, user, pageable));

@@ -180,7 +180,7 @@ public class MaterialController {
             @Parameter(description = "Optional warehouse UUID") @RequestParam(required = false) UUID warehouseId,
             @Parameter(description = "Inclusive movement date-time lower bound") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dateFrom,
             @Parameter(description = "Inclusive movement date-time upper bound") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dateTo,
-            @Parameter(description = "Audit user filter", example = "warehouse.operator") @RequestParam(required = false) String user,
+            @Parameter(description = "Audit user filter: the exact username that registered the movement, trimmed and case-sensitive", example = "warehouse.operator") @RequestParam(required = false) String user,
             @PageableDefault(size = 20) Pageable pageable) {
         LOGGER.debug("HTTP request to search material movements id={}", id);
         return ResponseEntity.ok(stockMovementService.search(null, warehouseId, null, id, dateFrom, dateTo, user, pageable));
