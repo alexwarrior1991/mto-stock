@@ -45,7 +45,14 @@ public final class StockMovementSpecification {
         return (root, query, criteriaBuilder) -> criteriaBuilder.lessThanOrEqualTo(root.get("occurredAt"), toInclusive);
     }
 
-    public static Specification<StockMovement> createdByContains(String user) {
-        return SpecificationUtils.containsIgnoreCase("createdBy", user);
+    /**
+     * Los apuntes que registro ese usuario: su nombre de usuario exacto, tal como esta guardado en
+     * {@code created_by} (el {@code preferred_username} del token, {@code system} o {@code unknown}),
+     * recortado y distinguiendo mayusculas. Lo sirve {@code idx_stock_movement_created_by_occurred_at}
+     * ({@code V14}); con un trozo del nombre, o con {@code lower(...)}, no lo serviria ningun indice y
+     * cada pagina leeria el libro entero.
+     */
+    public static Specification<StockMovement> createdByEquals(String user) {
+        return SpecificationUtils.equalsText("createdBy", user);
     }
 }

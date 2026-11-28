@@ -393,11 +393,45 @@ class InventoryRepositoryDataJpaTest extends PostgreSQLTestContainer {
                 indexes.get("idx_reservation_project_reserved_at"));
         assertTrue(indexes.containsKey("idx_reservation_project_status"), "Still the one of a project in a status");
 
+        assertTrue(indexes.get("idx_stock_movement_created_by_occurred_at").endsWith("(created_by, occurred_at DESC, id)"),
+                indexes.get("idx_stock_movement_created_by_occurred_at"));
+
         assertFalse(indexes.containsKey("idx_inventory_balance_material_id"));
         assertFalse(indexes.containsKey("idx_inventory_balance_material_warehouse"));
         assertTrue(indexes.get("uq_inventory_balance_material_warehouse").contains("UNIQUE"));
         assertTrue(indexes.get("uq_inventory_balance_material_warehouse").endsWith("(material_id, warehouse_id)"));
         assertTrue(indexes.containsKey("idx_inventory_balance_warehouse_id"));
+    }
+
+    /**
+     * El filtro {@code user} del libro es el nombre de usuario exacto ({@code V14}), no un trozo: lo que
+     * antes encontraba «operario» ya no devuelve nada. Se recorta, distingue mayusculas (se compara con
+     * {@code created_by} tal cual, que es lo que guarda su indice) y en blanco no filtra.
+     */
+    @Test
+    void theUserFilterOfTheLedgerIsTheExactUsernameAndNoLongerAPieceOfIt() {
+        Material material = persist(material("USR-" + UUID.randomUUID().toString().substring(0, 8), "User filter material"));
+        Warehouse warehouse = persist(warehouse("USR-" + UUID.randomUUID().toString().substring(0, 8)));
+        for (String user : List.of("almacen.operario", "almacen.operario2", "service-account-mto-maintenance-svc")) {
+            StockMovement movement = movement(material, warehouse, null, StockMovementType.ENTRY, "1.000000", Instant.parse("2026-08-01T10:00:00Z"));
+            audit(movement);
+            movement.setCreatedBy(user);
+            entityManager.persist(movement);
+        }
+        flushAndClear();
+        java.util.function.Function<String, List<String>> registeredBy = user -> stockMovementRepository
+                .findAll(StockMovementSpecification.materialIdEquals(material.getId()).and(StockMovementSpecification.createdByEquals(user)),
+                        PageRequest.of(0, 50, Sort.by(Sort.Order.desc("occurredAt"), Sort.Order.asc("id"))))
+                .map(StockMovement::getCreatedBy).getContent();
+
+        assertEquals(List.of("almacen.operario"), registeredBy.apply("almacen.operario"));
+        assertEquals(List.of("almacen.operario"), registeredBy.apply("  almacen.operario "), "Trimmed");
+        assertEquals(List.of(), registeredBy.apply("operario"), "A piece of the name finds nothing any more");
+        assertEquals(List.of(), registeredBy.apply("almacen"));
+        assertEquals(List.of(), registeredBy.apply("Almacen.Operario"), "Case-sensitive: compared with the column as it is");
+        assertEquals(List.of("service-account-mto-maintenance-svc"), registeredBy.apply("service-account-mto-maintenance-svc"));
+        assertEquals(3, registeredBy.apply(" ").size(), "Blank does not filter");
+        assertEquals(3, registeredBy.apply(null).size());
     }
 
     /**

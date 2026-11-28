@@ -174,7 +174,7 @@ class StockMovementServiceImpl implements StockMovementService {
                 .and(StockMovementSpecification.materialIdEquals(materialId))
                 .and(StockMovementSpecification.occurredAtFrom(from))
                 .and(StockMovementSpecification.occurredAtTo(to))
-                .and(StockMovementSpecification.createdByContains(user));
+                .and(StockMovementSpecification.createdByEquals(user));
         return stockMovementMapper.toPageResponse(stockMovementRepository.findAll(specification, pageable));
     }
 

@@ -78,7 +78,7 @@ Swagger UI at `/swagger-ui.html`.
 | `GET` | `/materials` | `search`, `code`, `name`, `active`, `warehouseId`, `belowMinimum` — all optional. |
 | `GET` | `/materials/low-stock` | Optional `warehouseId`; omit it for stock across all warehouses. Shorthand for the search above with `active=true` and `belowMinimum=true`. |
 | `GET` | `/materials/{id}/stock` | Optional `warehouseId`; omit it for the global figure. Returns physical, reserved and available, plus whether it is below its minimum. |
-| `GET` | `/materials/{id}/movements` | The ledger for this material: `warehouseId`, `dateFrom`, `dateTo`, `user`. |
+| `GET` | `/materials/{id}/movements` | The ledger for this material: `warehouseId`, `dateFrom`, `dateTo`, `user` (the exact username, as in `/movements`). |
 | `GET` | `/materials/{id}/revisions` | Change history, newest revision first. |
 
 ## Warehouses
@@ -105,7 +105,7 @@ adjustment, which leaves both rows visible.
 | `POST` | `/movements/adjustments` | `direction` is `POSITIVE` or `NEGATIVE`. Needs `STOCK_ADJUST`. |
 | `POST` | `/movements/transfers` | Between two warehouses. Answers `201` with **two** movements, the outgoing and the incoming one, linked by `related_movement_id`. |
 | `GET` | `/movements/{id}` | |
-| `GET` | `/movements` | `movementType`, `warehouseId`, `projectId`, `materialId`, `dateFrom`, `dateTo`, `user`. |
+| `GET` | `/movements` | `movementType`, `warehouseId`, `projectId`, `materialId`, `dateFrom`, `dateTo`, `user`. **`user` is the exact username** that registered the movement, as it reads in `audit.createdBy` (the `preferred_username` of the token: `almacen.operario`, `service-account-mto-maintenance-svc`; or `system` / `unknown`): trimmed, **case-sensitive**, no wildcards. A piece of a name (`operario`) or another case (`Almacen.Operario`) returns an empty page; blank does not filter. Until `V14` it was a case-insensitive "contains", which no index could serve and read the whole ledger on every page. |
 
 ## Reservations
 
