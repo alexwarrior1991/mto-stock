@@ -415,8 +415,12 @@ class InventoryRepositoryDataJpaTest extends PostgreSQLTestContainer {
         for (String user : List.of("almacen.operario", "almacen.operario2", "service-account-mto-maintenance-svc")) {
             StockMovement movement = movement(material, warehouse, null, StockMovementType.ENTRY, "1.000000", Instant.parse("2026-08-01T10:00:00Z"));
             audit(movement);
-            movement.setCreatedBy(user);
             entityManager.persist(movement);
+            entityManager.flush();
+            // El usuario se escribe despues de insertar y con SQL: si antes ha arrancado un contexto con la
+            // auditoria de JPA, su listener pone el suyo al insertar y pisaria el que se fija en la entidad.
+            entityManager.createNativeQuery("update stock_movement set created_by = :user where id = :id")
+                    .setParameter("user", user).setParameter("id", movement.getId()).executeUpdate();
         }
         flushAndClear();
         java.util.function.Function<String, List<String>> registeredBy = user -> stockMovementRepository
