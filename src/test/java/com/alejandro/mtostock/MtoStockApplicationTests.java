@@ -139,6 +139,15 @@ class MtoStockApplicationTests extends PostgreSQLTestContainer {
     }
 
     /**
+     * Lo que una peticion espera una conexion del pool queda por debajo de los 15 s del gateway (el valor
+     * por defecto de Hikari son 30 s): pasado, 503 {@code APP-503}.
+     */
+    @Test
+    void aRequestWaitsForAPoolConnectionLessThanTheGatewayWaitsForIt() throws Exception {
+        assertEquals(10_000, context.getBean(DataSource.class).unwrap(HikariDataSource.class).getConnectionTimeout());
+    }
+
+    /**
      * Con el planificador de Boot, una pasada {@code @Scheduled} que espera para a las demas: con
      * hilos virtuales corre todas las {@code fixedDelay} en su unico hilo de planificacion, y sin
      * ellos su pool es de un hilo si nadie fija el tamano. Aqui eso es el relay del outbox esperando a
