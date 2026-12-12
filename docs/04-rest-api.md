@@ -45,6 +45,7 @@ Swagger UI at `/swagger-ui.html`.
   | `415` | `REQ-415` | The body is not `application/json`. |
   | `422` | `RES-001`, `ASM-001`, `WH-001`, `STK-002`, `PRJ-001`, `BUS-001` | A domain rule was violated (reservation, assembly, warehouse, movement, project). |
   | other `4xx` | `REQ-<status>` | Any other request error Spring MVC reports by itself (for instance `413`). |
+  | `503` | `APP-503` | No database connection was free within `spring.datasource.hikari.connection-timeout` (`DATABASE_POOL_CONNECTION_TIMEOUT`, 10000 ms, below the gateway's 15 s read timeout), or the database does not answer. Transient: the `Retry-After` header says when to try again, and nothing was written. |
   | `500` | `APP-500` | Anything else. |
 - **Idempotent writes.** `POST /reservations` and `POST /movements/outputs` take an optional
   `Idempotency-Key` header: 1 to 255 visible ASCII characters, chosen by the client (a UUID, or a key

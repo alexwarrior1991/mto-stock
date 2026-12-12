@@ -249,6 +249,35 @@ class ReservationControllerMockMvcTest {
     }
 
     /**
+     * El pool no da una conexion dentro de {@code spring.datasource.hikari.connection-timeout} (10 s, por
+     * debajo de los 15 s del gateway): Spring lo dice con {@code CannotCreateTransactionException}, y una
+     * base que no responde, con {@code DataAccessResourceFailureException}. Son un 503 {@code APP-503}
+     * con {@code Retry-After}, no el 500 {@code APP-500} del cajon de sastre. Cualquier otro fallo de
+     * acceso a datos (aqui, una consulta que no acaba) sigue siendo un 500.
+     */
+    @Test
+    void aRequestThatGetsNoDatabaseConnectionInTimeIs503WithRetryAfterAndAnyOtherDataFailureStaysA500() throws Exception {
+        when(reservationService.search(any(), any(), any(), any(), any()))
+                .thenThrow(new org.springframework.transaction.CannotCreateTransactionException("Could not open JPA EntityManager for transaction",
+                        new java.sql.SQLTransientConnectionException("HikariPool-1 - Connection is not available, request timed out after 10000ms")))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("Unable to acquire JDBC Connection"))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("canceling statement due to statement timeout"));
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(get("/api/v1/inventory/reservations"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "1"))
+                    .andExpect(jsonPath("$.errorCode").value("APP-503"))
+                    .andExpect(jsonPath("$.error").value("SERVICE_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.message").value("The database did not answer in time; try again in a moment."));
+        }
+        mockMvc.perform(get("/api/v1/inventory/reservations"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.errorCode").value("APP-500"));
+    }
+
+    /**
      * Un mal uso de la API de datos que no viene de un {@code sort} sigue siendo un fallo del
      * servidor, y su mensaje no sale.
      */

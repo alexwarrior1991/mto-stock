@@ -24,9 +24,14 @@ spring:
   # El limite real de concurrencia: sin el tope de 200 hilos de Tomcat, lo que espera es la conexion.
   # El PostgreSQL de mto-platform es uno para todos los servicios (max_connections 100 por defecto),
   # asi que la suma de los pools de todas las instancias tiene que quedar por debajo.
+  # connection-timeout: lo que una peticion espera una conexion libre. Queda por debajo del read-timeout
+  # del gateway (15 s): con el valor por defecto (30 s), una peticion encolada en el pool seguia
+  # esperando, y confirmando, despues de que el gateway hubiera respondido 504. Pasado el plazo es un
+  # 503 APP-503 que el cliente si ve.
   datasource:
     hikari:
       maximum-pool-size: ${DATABASE_POOL_MAX_SIZE:10}
+      connection-timeout: ${DATABASE_POOL_CONNECTION_TIMEOUT:10000}
   # La API es un resource server: no emite tokens ni guarda usuarios, solo valida los que emite
   # Keycloak. El JWK Set se descarga de forma perezosa, con lo que un Keycloak que aun no responde
   # no impide arrancar.
@@ -199,6 +204,13 @@ springdoc:
   show-actuator: ${SPRINGDOC_SHOW_ACTUATOR:false}
 
 app:
+  # El plazo de la llamada a Keycloak que hace Spring Security por su cuenta: la descarga del JWK Set con
+  # el que se validan los JWT. Por defecto son 30 s de conexion y 30 s de lectura, el doble de lo que
+  # espera el gateway.
+  keycloak:
+    http:
+      jwk-set-connect-timeout: ${KEYCLOAK_JWK_SET_CONNECT_TIMEOUT:2s}
+      jwk-set-read-timeout: ${KEYCLOAK_JWK_SET_READ_TIMEOUT:3s}
   security:
     # Cliente de Keycloak que representa a esta API. Sus roles de cliente son los permisos que
     # comprueban la cadena de filtros y las anotaciones de seguridad de metodo.

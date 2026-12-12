@@ -84,6 +84,34 @@ A single request is no faster; what changes is how many can wait at once without
 The limit is the connection pool (`DATABASE_POOL_MAX_SIZE`, 10 by default), and the pools of every
 service share the `max_connections` (100) of the PostgreSQL of `mto-platform`. A request keeps its
 connection while it waits on the material row lock or on the unique index of an idempotency key.
+A request waits at most `spring.datasource.hikari.connection-timeout`
+(`DATABASE_POOL_CONNECTION_TIMEOUT`, 10000 ms, below the gateway's 15 s read timeout) for a
+connection: past it, 503 `APP-503` with `Retry-After`, instead of waiting, and committing, after the
+gateway has answered 504 for it (Hikari's default is 30 s).
+
+## Waiting for others and its deadlines
+
+Nothing waits longer than the gateway (15 s) for something outside the request:
+
+| Wait | Limit | Property (variable) |
+|---|---|---|
+| The JWK Set the JWTs are validated with (lazy, cached by Spring Security) | connect 2 s, read 3 s (Spring Security's default is 30 s + 30 s) | `app.keycloak.http.jwk-set-connect-timeout`, `jwk-set-read-timeout` (`KEYCLOAK_JWK_SET_*`) |
+| A connection of the pool | 10 s, then 503 `APP-503` | `spring.datasource.hikari.connection-timeout` (`DATABASE_POOL_CONNECTION_TIMEOUT`) |
+
+`KeycloakHttpClients` builds the JWK Set client as Spring Security builds its default (the same
+`RestTemplate`) with the timeouts added, and `KeycloakHttpProperties` refuses to start with one that
+is zero. A JWK Set that cannot be downloaded is a 401 for that request, as before, only sooner:
+Spring Security's `withJwkSetUri` builder does not expose Nimbus's outage tolerance (serving the
+cached set while Keycloak is down), so there is none. This service asks for no token of its own: it
+calls nobody.
+
+No global `lock_timeout`, on purpose. The waits on row locks here are part of the rules: an output
+locks the material row so that exactly one of two concurrent ones sees the crossing below the
+minimum, a transition of a reservation locks its row so that the second one fails its active check
+instead of releasing twice, and a retry with the same `Idempotency-Key` waits on the unique index
+until the first request ends, to answer what it did. A global timeout would turn a write that queued
+behind another into an error the client has to repeat, and the outbox and the inbox already claim
+with `skip locked`. What bounds a request is the connection timeout above and the gateway.
 
 ## Related documents
 
