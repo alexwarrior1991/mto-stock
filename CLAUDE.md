@@ -40,7 +40,8 @@ docker compose up -d --build
 - Flyway runs automatically on startup against `src/main/resources/db/migration`; Hibernate is `ddl-auto: validate` in every profile, so schema changes always go through a new Flyway migration, never through entity annotations alone. A migration that changes a column on one of the seven audited tables must change its `<table>_aud` twin in the same migration (nullable, no constraints) — see **Auditing** below.
 - Swagger UI: `http://localhost:8080/swagger-ui.html`; OpenAPI JSON: `/v3/api-docs`; Actuator health/info/metrics/prometheus under `/actuator/*`.
 - Profiles: `dev`, `test`, `prod` (`application-*.yml`), selected via `SPRING_PROFILES_ACTIVE`.
-- Virtual threads are on (`SPRING_THREADS_VIRTUAL_ENABLED`, see `docs/01-architecture.md`, Threads): the limit is the connection pool (`DATABASE_POOL_MAX_SIZE`, 10), not the threads; `outbox-dispatch` stays one platform thread on purpose. The `@Scheduled` jobs (the outbox relay tick, its metrics, its purge and the idempotency purge) run on a pool of 4 (`configuration/scheduling/SchedulingConfiguration`, `SPRING_TASK_SCHEDULING_POOL_SIZE`), virtual threads or not, because Boot's scheduler runs every `fixedDelay` on a single thread and one job that waited stopped the others; `MtoStockApplicationTests` proves both halves.
+- The JWK Set the tokens are validated with is downloaded with 2 s / 3 s (`configuration/security/KeycloakHttpProperties`, `app.keycloak.http.jwk-set-*`, and `KeycloakHttpClients`, the same names as the siblings) instead of the decoder's 30 s / 30 s; a zero timeout stops the startup. No global `lock_timeout`: the lock waits here are on purpose (`docs/01-architecture.md`, *Waiting for others and its deadlines*).
+- Virtual threads are on (`SPRING_THREADS_VIRTUAL_ENABLED`, see `docs/01-architecture.md`, Threads): the limit is the connection pool (`DATABASE_POOL_MAX_SIZE`, 10), not the threads, and a request waits at most `DATABASE_POOL_CONNECTION_TIMEOUT` (10000 ms, below the gateway's 15 s) for a connection, and then it is 503 `APP-503`; `outbox-dispatch` stays one platform thread on purpose. The `@Scheduled` jobs (the outbox relay tick, its metrics, its purge and the idempotency purge) run on a pool of 4 (`configuration/scheduling/SchedulingConfiguration`, `SPRING_TASK_SCHEDULING_POOL_SIZE`), virtual threads or not, because Boot's scheduler runs every `fixedDelay` on a single thread and one job that waited stopped the others; `MtoStockApplicationTests` proves both halves.
 
 ## Architecture
 
@@ -72,7 +73,9 @@ lists needs its index proved the same way.
 Spring MVC and Spring Data exception that blames the request has a handler (`REQ-400` unreadable body,
 wrong type, missing parameter or header; `REQ-405` with `Allow`; `REQ-406`, with the JSON content type
 fixed; `REQ-415`; `REQ-VALIDATION`; `HTTP-404`), and one that Spring reports with a 4xx of its own and
-has no handler keeps its status as `REQ-<status>`. A `sort` the list cannot order by is `400 REQ-400`
+has no handler keeps its status as `REQ-<status>`. The pool giving no connection in time or the
+database not answering (`CannotCreateTransactionException`, `DataAccessResourceFailureException`) is
+503 `APP-503` with `Retry-After`, and only those two: any other data access failure stays a 500. A `sort` the list cannot order by is `400 REQ-400`
 on `sort`, once for every list: `PropertyReferenceException` (not an attribute of the entity) and an
 `InvalidDataAccessApiUsageException` caused by Hibernate's path resolution (a derived getter such as
 `Reservation.isActive()`); any other `InvalidDataAccessApiUsageException` stays a 500. An optional text
