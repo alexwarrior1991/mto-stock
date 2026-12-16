@@ -97,6 +97,8 @@ Nothing waits longer than the gateway (15 s) for something outside the request:
 |---|---|---|
 | The JWK Set the JWTs are validated with (lazy, cached by Spring Security) | connect 2 s, read 3 s (Spring Security's default is 30 s + 30 s) | `app.keycloak.http.jwk-set-connect-timeout`, `jwk-set-read-timeout` (`KEYCLOAK_JWK_SET_*`) |
 | A connection of the pool | 10 s, then 503 `APP-503` | `spring.datasource.hikari.connection-timeout` (`DATABASE_POOL_CONNECTION_TIMEOUT`) |
+| Opening the connection to RabbitMQ | 5 s (the RabbitMQ client's default is 60 s; its AMQP handshake with a broker that accepts and does not answer is cut at 10 s by the client itself) | `spring.rabbitmq.connection-timeout` (`SPRING_RABBITMQ_CONNECTION_TIMEOUT`) |
+| Redis (the master data cache) | connect 500 ms, each command 500 ms (Lettuce's defaults are 10 s and 60 s); past either, `LoggingCacheErrorHandler` logs it and the request is served from the database | `spring.data.redis.connect-timeout`, `spring.data.redis.timeout` (`SPRING_DATA_REDIS_CONNECT_TIMEOUT`, `SPRING_DATA_REDIS_TIMEOUT`) |
 
 `KeycloakHttpClients` builds the JWK Set client as Spring Security builds its default (the same
 `RestTemplate`) with the timeouts added, and `KeycloakHttpProperties` refuses to start with one that

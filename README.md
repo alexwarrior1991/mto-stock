@@ -30,11 +30,13 @@ Main variables:
 - `APP_SECURITY_EXPOSE_API_DOCS`: publish Swagger UI and the OpenAPI document without a token
 - `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `KEYCLOAK_PORT`, `KEYCLOAK_MANAGEMENT_PORT`: the Keycloak container of the local Compose stack
 - `SPRING_RABBITMQ_HOST`, `SPRING_RABBITMQ_PORT`, `SPRING_RABBITMQ_USERNAME`, `SPRING_RABBITMQ_PASSWORD`, `SPRING_RABBITMQ_VIRTUAL_HOST`: broker this API consumes master data events from. It must be **the same broker** `mto-configuration` publishes to — the one in `mto-platform`
+- `SPRING_RABBITMQ_CONNECTION_TIMEOUT`: how long opening the connection to the broker may take (`5s`; the RabbitMQ client's default is 60 s)
 - `APP_RABBITMQ_ENABLED`: declare the messaging topology and wire the consumer; `false` starts the application without a broker
 - `APP_RABBITMQ_MASTER_DATA_LISTENER_ENABLED`: consume from the queue; `false` still declares it, so events accumulate
 - `APP_RABBITMQ_QUEUES_TYPE`, `APP_RABBITMQ_QUEUES_DELIVERY_LIMIT`: the queue and its DLQ `classic` (default, local) or `quorum` (a RabbitMQ cluster, as on OpenShift), and with `quorum` the unacknowledged deliveries before a message goes to the DLQ (`5`); an existing queue does not change type, it has to be deleted first ([`docs/06-messaging.md`](docs/06-messaging.md))
 - `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_PORT`, `RABBITMQ_MANAGEMENT_PORT`: the RabbitMQ container of the local Compose stack
 - `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_DATABASE`: Redis backing the master data cache
+- `SPRING_DATA_REDIS_CONNECT_TIMEOUT`, `SPRING_DATA_REDIS_TIMEOUT`: how long connecting to Redis and each command may take (`500ms` each; Lettuce's defaults are 10 s and 60 s). Past them the read is served from the database, as with any Redis failure
 - `APP_CACHE_ENABLED`: cache master data reads in Redis; `false` starts the application without Redis and serves everything from the database
 - `APP_CACHE_DEFAULT_TTL`: how long a cached entry lives (default `30m`)
 - `APP_CACHE_KEY_PREFIX`: namespace of the cache keys (default `mto-stock:v1:`); **bump the version segment when the shape of a cached response DTO changes**

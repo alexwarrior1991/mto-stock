@@ -28,6 +28,7 @@ import com.alejandro.mtostock.support.PostgreSQLTestContainer;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.task.TaskSchedulingAutoConfiguration;
@@ -325,6 +326,18 @@ class MtoStockApplicationTests extends PostgreSQLTestContainer {
         domainEventPublisher.publish(new DomainEvent("material", "b0000000-0000-4000-8000-000000000001", "below-minimum", java.util.Map.of("materialCode", "GA70")));
 
         assertEquals(before, outboxMessageRepository.count(), "el evento paso por el NoOp: no se escribio nada");
+    }
+
+    /**
+     * El plazo de {@code spring.rabbitmq.connection-timeout} llega a la factoria con la que se conecta al
+     * broker: sin el, el cliente de RabbitMQ espera 60 s a un host que no enruta. No hace falta broker:
+     * la factoria no conecta hasta que alguien la usa.
+     */
+    @Test
+    void unaConexionConElBrokerNoSeEsperaSinPlazo() {
+        CachingConnectionFactory factory = context.getBean(CachingConnectionFactory.class);
+
+        assertEquals(5000, factory.getRabbitConnectionFactory().getConnectionTimeout());
     }
 
 }
