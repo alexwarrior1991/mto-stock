@@ -103,6 +103,7 @@ means deleting it first (stop the consumer, let it drain, delete, redeploy).
 | `SPRING_RABBITMQ_PORT` | `5672` | AMQP port |
 | `SPRING_RABBITMQ_USERNAME` / `SPRING_RABBITMQ_PASSWORD` | `guest` / `guest` | Broker credentials. In `prod` they have no default: a missing value stops startup |
 | `SPRING_RABBITMQ_VIRTUAL_HOST` | `/` | Virtual host |
+| `SPRING_RABBITMQ_CONNECTION_TIMEOUT` | `5s` | How long opening the connection to the broker may take (the RabbitMQ client's default is 60 s) |
 | `SPRING_RABBITMQ_LISTENER_PREFETCH` | `10` | Unacknowledged messages per consumer |
 | `SPRING_RABBITMQ_LISTENER_CONCURRENCY` / `_MAX_CONCURRENCY` | `1` / `5` | Consumers per listener |
 | `SPRING_RABBITMQ_LISTENER_MAX_RETRIES` | `3` | Attempts before the message goes to the DLQ |
