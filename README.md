@@ -367,7 +367,7 @@ block, this line included (see `RabbitMqConfiguration`).
 
 | Variable | Default | What it does |
 |---|---|---|
-| `MTO_TRACING_ENABLED` | `true` | Turns tracing on and off |
+| `MTO_TRACING_ENABLED` | `true` | Turns the export of traces on and off (off, nothing is exported and no `traceparent` travels between services; each service keeps its own trace id in its logs) |
 | `MTO_TRACING_SAMPLING_PROBABILITY` | `0.1` | Fraction of traces recorded |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://localhost:4318/v1/traces` | Collector, HTTP OTLP |
 | `SPRING_RABBITMQ_LISTENER_OBSERVATION_ENABLED` | `true` | Continue the trace across the queue |
