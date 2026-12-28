@@ -150,6 +150,9 @@ Full detail in `docs/07-auditing.md`.
   `ProjectRepository.upsertFromMasterData`/`deactivateFromMasterData` are native SQL because the
   sequence watermark has to be checked inside the writing statement. `project_aud` covers the REST
   path only.
+  An audited relation **to** `Project` is `@Audited(targetAuditMode = NOT_AUDITED)`
+  (`Reservation.project`): a synchronized project has no row in `project_aud`, and looking for it there
+  was a 500 in the reservation's history.
 - History is read at `GET /api/v1/inventory/<resource>/{id}/revisions` (not `/history`: `/movements`
   already means the stock ledger). No new security rule — `GET` under the API prefix is already
   `STOCK_READ`.

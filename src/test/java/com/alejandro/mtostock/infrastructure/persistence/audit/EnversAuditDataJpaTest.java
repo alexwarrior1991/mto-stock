@@ -10,6 +10,7 @@ import com.alejandro.mtostock.infrastructure.persistence.entity.ReservationStatu
 import com.alejandro.mtostock.infrastructure.persistence.entity.StockMovement;
 import com.alejandro.mtostock.infrastructure.persistence.entity.StockMovementType;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Warehouse;
+import com.alejandro.mtostock.infrastructure.persistence.repository.ProjectRepository;
 import com.alejandro.mtostock.support.PostgreSQLTestContainer;
 import jakarta.persistence.EntityManager;
 import org.hibernate.envers.AuditReader;
@@ -81,6 +82,9 @@ class EnversAuditDataJpaTest extends PostgreSQLTestContainer {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private ProjectRepository projectRepository;
 
     private TransactionTemplate transaction;
 
@@ -243,6 +247,40 @@ class EnversAuditDataJpaTest extends PostgreSQLTestContainer {
         Reservation cancelled = reading(reader -> reader.find(Reservation.class, id, revisions.get(1)));
         assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
         assertNotNull(cancelled.getReleasedAt());
+    }
+
+    /**
+     * Un proyecto que llega por datos maestros se escribe con SQL nativo y no deja ninguna revision. La
+     * reserva apunta a el, asi que su historial lo lee como es ahora en vez de buscarlo en
+     * {@code project_aud}: buscarlo era un 500 en {@code GET /reservations/{id}/revisions}.
+     */
+    @Test
+    void theHistoryOfAReservationReadsAProjectSynchronizedFromMasterData() {
+        UUID id = inTransactionReturning(em -> {
+            assertEquals(1, projectRepository.upsertFromMasterData(
+                    "mto-configuration", "8", "EP-8", "EP6", true, 1L));
+            Project project = projectRepository.findBySourceServiceAndSourceEntityId("mto-configuration", "8")
+                    .orElseThrow();
+            Material material = material("MAT-AUD-5", "Dropper");
+            Warehouse warehouse = warehouse("WH-AUD-3");
+            em.persist(material);
+            em.persist(warehouse);
+            Reservation reservation = Reservation.builder()
+                    .material(material)
+                    .warehouse(warehouse)
+                    .project(project)
+                    .quantity(new BigDecimal("5.000000"))
+                    .build();
+            audit(reservation);
+            em.persist(reservation);
+            return reservation.getId();
+        });
+
+        List<Number> revisions = reading(reader -> reader.getRevisions(Reservation.class, id));
+        assertEquals(1, revisions.size());
+        // El codigo se lee dentro de la transaccion: el proyecto es una relacion perezosa.
+        assertEquals("EP-8", reading(reader ->
+                reader.find(Reservation.class, id, revisions.getFirst()).getProject().getCode()));
     }
 
     /**
