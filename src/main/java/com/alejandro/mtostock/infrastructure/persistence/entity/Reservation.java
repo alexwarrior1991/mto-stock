@@ -22,6 +22,7 @@ import lombok.Setter;
 import lombok.ToString;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.envers.Audited;
+import org.hibernate.envers.RelationTargetAuditMode;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
@@ -62,6 +63,9 @@ public class Reservation extends AuditableEntity {
     @JoinColumn(name = "warehouse_id", nullable = false, foreignKey = @ForeignKey(name = "fk_reservation_warehouse"))
     private Warehouse warehouse;
 
+    // El proyecto de una revision es el de ahora: uno que solo ha llegado por datos maestros no tiene
+    // revisiones (SQL nativo), y buscarlo en project_aud era un 500 en el historial de la reserva.
+    @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "project_id", nullable = false, foreignKey = @ForeignKey(name = "fk_reservation_project"))

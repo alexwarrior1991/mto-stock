@@ -68,6 +68,14 @@ worse trade. The traceability of those events is already covered by `inbox_messa
 to be closed, the way is a database trigger writing `project_aud` and `audit_revision`, not a change
 to the repository.
 
+The gap reaches whoever points at a project. A `Reservation` does, and Envers resolves an audited
+relation in the target's `_aud` twin: with no row there, `GET /reservations/{id}/revisions` was a 500
+(`EntityNotFoundException`) for every reservation of a synchronized project. So `Reservation.project` is
+`@Audited(targetAuditMode = NOT_AUDITED)`: `reservation_aud.project_id` still says which project it was
+at each revision, and the project itself is read as it is now, not as it was then. The material and the
+warehouse are only written through the entity, always have their revision, and keep the default.
+`EnversAuditDataJpaTest` pins it. Any new relation from an audited entity to `Project` needs the same.
+
 ## What a revision records
 
 `audit_revision` holds one row per **transaction** that touched an audited entity:
