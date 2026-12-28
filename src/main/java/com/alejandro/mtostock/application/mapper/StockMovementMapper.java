@@ -30,6 +30,7 @@ import java.util.List;
                 SupplierMapper.class,
                 ProjectMapper.class,
                 ReservationMapper.class,
+                OriginMapper.class,
                 StockMovementTypeMapper.class,
                 EntityReferenceFactory.class
         }
@@ -56,6 +57,7 @@ public interface StockMovementMapper {
     @Mapping(target = "project", ignore = true)
     @Mapping(target = "reservation", ignore = true)
     @Mapping(target = "relatedMovement", ignore = true)
+    @Mapping(target = "origin", ignore = true)
     StockMovement toEntryEntity(StockMovementEntryRequest request);
 
     @Mapping(target = "id", ignore = true)
@@ -84,6 +86,7 @@ public interface StockMovementMapper {
     @Mapping(target = "project", ignore = true)
     @Mapping(target = "reservation", ignore = true)
     @Mapping(target = "relatedMovement", ignore = true)
+    @Mapping(target = "origin", ignore = true)
     StockMovement toAdjustmentEntity(StockMovementAdjustmentRequest request);
 
     @Mapping(target = "id", ignore = true)
@@ -98,6 +101,7 @@ public interface StockMovementMapper {
     @Mapping(target = "project", ignore = true)
     @Mapping(target = "reservation", ignore = true)
     @Mapping(target = "relatedMovement", ignore = true)
+    @Mapping(target = "origin", ignore = true)
     StockMovement toOutgoingTransferEntity(StockMovementTransferRequest request);
 
     @Mapping(target = "id", ignore = true)
@@ -112,6 +116,7 @@ public interface StockMovementMapper {
     @Mapping(target = "project", ignore = true)
     @Mapping(target = "reservation", ignore = true)
     @Mapping(target = "relatedMovement", ignore = true)
+    @Mapping(target = "origin", ignore = true)
     StockMovement toIncomingTransferEntity(StockMovementTransferRequest request);
 
     @Named("adjustmentType")

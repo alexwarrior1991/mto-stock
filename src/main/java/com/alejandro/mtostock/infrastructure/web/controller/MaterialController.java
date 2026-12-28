@@ -183,7 +183,7 @@ public class MaterialController {
             @Parameter(description = "Audit user filter: the exact username that registered the movement, trimmed and case-sensitive", example = "warehouse.operator") @RequestParam(required = false) String user,
             @PageableDefault(size = 20) Pageable pageable) {
         LOGGER.debug("HTTP request to search material movements id={}", id);
-        return ResponseEntity.ok(stockMovementService.search(null, warehouseId, null, id, dateFrom, dateTo, user, pageable));
+        return ResponseEntity.ok(stockMovementService.search(null, warehouseId, null, id, dateFrom, dateTo, user, null, pageable));
     }
 
     /**

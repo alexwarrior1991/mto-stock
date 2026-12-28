@@ -49,6 +49,19 @@ one, which is still refused with 409 `STK-001` when the destination has no avail
 `material.below-minimum` only if the whole update takes the material's total available across its
 minimum: the same or a lower quantity, or another warehouse, never does.
 
+**Where it comes from.** A reservation and a movement may carry an *origin*: the maintenance order of
+`mto-maintenance` (`MAINTENANCE_ORDER`, `MO-000001`) or the daily production report of
+`mto-production` (`PRODUCTION_REPORT`, `PR-000001`) that asked for it — its kind, its id in its own
+service (what a web app links to) and its code (what a person reads and filters by). It is optional as
+a whole and goes whole: the three or none (400 on the request, a `CHECK` on both tables). It is set
+when the reservation or the output is created (`POST /reservations`, `POST /movements/outputs`) and
+never changes afterwards: `PUT /reservations/{id}` does not take it and the engine does not touch it.
+**The output that consumes a reservation inherits the reservation's origin**, on both paths
+(`/consume` and an output with `reservationId`); the origin of the output request stands only when the
+reservation has none. Nothing is invented for what existed before `V15`: old reservations and
+movements have no origin, and a movement keeps showing its `externalReference`, which still carries
+the code as free text. The id is another service's: no foreign key, and nothing here checks it exists.
+
 **That sum is not recomputed on every read.** `inventory_balance` holds it per material/warehouse
 pair, and every movement or reservation updates it in the same transaction that writes the row. It is
 a cache with a check constraint, not a second truth: the migration that created it rebuilt it from

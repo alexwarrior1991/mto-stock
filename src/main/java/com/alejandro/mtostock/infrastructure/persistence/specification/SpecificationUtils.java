@@ -51,6 +51,17 @@ public final class SpecificationUtils {
         return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get(attribute), normalizedValue);
     }
 
+    /**
+     * Como {@link #equalsText}, sobre un atributo de un embebido ({@code origin.code}).
+     */
+    public static <T> Specification<T> embeddedTextEquals(String embedded, String attribute, String value) {
+        String normalizedValue = normalize(value);
+        if (normalizedValue == null) {
+            return alwaysTrue();
+        }
+        return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get(embedded).get(attribute), normalizedValue);
+    }
+
     public static <T> Specification<T> containsIgnoreCase(String attribute, String value) {
         String normalizedValue = normalize(value);
         if (normalizedValue == null) {

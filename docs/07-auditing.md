@@ -151,6 +151,11 @@ its BOM.
 > change to its `<table>_aud` twin in the same migration**, with two differences: the `_aud` column is
 > always nullable, and it carries no `CHECK`, `UNIQUE` or foreign key.
 
+`V15` is the latest example: the three origin columns of `reservation` are in `reservation_aud` too,
+with the same native enum for `origin_type` and without the `CHECK`. A revision of a reservation
+carries the origin it was created with, and one of a reservation without it reads `origin: null`
+(`EnversAuditDataJpaTest`). `stock_movement` got the same columns and, not being audited, no twin.
+
 Hibernate builds the Envers mapping from the entity, so a base column added without its twin makes
 `ddl-auto: validate` fail and **the application does not start** — in whichever environment runs the
 migration first. Adding a column to an unaudited entity (`stock_movement`, `inventory_balance`,

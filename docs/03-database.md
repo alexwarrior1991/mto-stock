@@ -40,6 +40,7 @@ never changes anything:
 | `V12__index_ledger_and_reservation_lists.sql` | The indexes of the two lists that grow: `idx_stock_movement_occurred_at`, `idx_stock_movement_material_occurred_at`, `idx_reservation_reserved_at`, `idx_reservation_material_id`. Drops `idx_inventory_balance_material_id` and `idx_inventory_balance_material_warehouse`, which repeated the unique key. |
 | `V13__index_ledger_and_reservations_by_project.sql` | The ledger and the reservations of a project in their order: `idx_stock_movement_project_occurred_at` (which replaces `idx_stock_movement_project_id`) and `idx_reservation_project_reserved_at`. |
 | `V14__index_ledger_by_user.sql` | `idx_stock_movement_created_by_occurred_at`: the ledger of a user, for the `user` filter, which became the exact username. |
+| `V15__add_origin_to_reservation_and_stock_movement.sql` | The origin of a reservation and of a movement: the enum `origin_type` and the columns `origin_type`, `origin_id`, `origin_code` on `reservation`, `stock_movement` and `reservation_aud`, the `CHECK` that the three go together, and `idx_reservation_origin_code_reserved_at` and `idx_stock_movement_origin_code_occurred_at` for the `originCode` filter. Nothing is backfilled. |
 
 A migration that changes a column on one of the seven audited tables has to change its `_aud` twin in
 the same migration, or the application stops booting under `validate`.
@@ -160,6 +161,9 @@ erDiagram
         uuid related_movement_id FK
         varchar external_reference
         text notes
+        origin_type origin_type
+        uuid origin_id
+        varchar origin_code
         timestamptz created_at
     }
 
@@ -315,6 +319,9 @@ a `select` and an `update` fit two deliveries. That is also why
 | `related_movement_id` | `uuid` | Optional linked movement, mainly for transfer pairs. |
 | `external_reference` | `varchar(128)` | Optional document, ERP, purchase order, or integration reference. |
 | `notes` | `text` | Optional operational notes. |
+| `origin_type` | `origin_type` | Optional (`V15`): the kind of what the movement comes from. The three origin columns are set together or not at all. |
+| `origin_id` | `uuid` | The id of that order or report in its own service. No foreign key. |
+| `origin_code` | `varchar(64)` | Its code (`MO-000001`, `PR-000001`), stored trimmed; the `originCode` filter compares it exactly. An output that consumes a reservation carries the reservation's origin. |
 | `created_at` | `timestamptz` | Creation timestamp. |
 
 #### `reservation`
@@ -329,6 +336,7 @@ a `select` and an `update` fit two deliveries. That is also why
 | `status` | `reservation_status` | Current reservation status. |
 | `reserved_at` | `timestamptz` | Business timestamp when the reservation was created. |
 | `released_at` | `timestamptz` | Business timestamp when it was released, cancelled or consumed. |
+| `origin_type`, `origin_id`, `origin_code` | `origin_type`, `uuid`, `varchar(64)` | Optional (`V15`): the maintenance order or production report that asked for the reservation, as in `stock_movement`. Set at creation and never changed by a transition or an update. |
 | `created_at` | `timestamptz` | Creation timestamp. |
 | `updated_at` | `timestamptz` | Last update timestamp. |
 
@@ -466,6 +474,19 @@ count. Written only by the outbox; no `_aud` twin.
 
 This type is reused by `reservation_aud.status`, so any future `ALTER TYPE` affects both tables.
 
+#### `origin_type`
+
+Added in `V15`. What a reservation or a movement comes from.
+
+| Value | Meaning |
+| --- | --- |
+| `MAINTENANCE_ORDER` | An order of `mto-maintenance` (`MO-000001`); `origin_id` is the order's id there. |
+| `PRODUCTION_REPORT` | A daily report of `mto-production` (`PR-000001`); `origin_id` is the report's id there. |
+
+Reused by `reservation_aud.origin_type`, like `reservation_status`. A new kind is an
+`ALTER TYPE origin_type ADD VALUE` plus its constant in `OriginType` and `OriginTypeDto`; the web apps
+show a kind they do not know as plain text.
+
 #### `inbox_message_status`
 
 | Value | Meaning |
@@ -521,7 +542,9 @@ revision in `audit_revision` instead of being repeated per row.
 
 `reservation_aud.status` is the native `reservation_status` enum, the same type as the base table:
 the entity maps it with `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`, so a `varchar` here would fail
-`ddl-auto: validate` and stop the application from booting.
+`ddl-auto: validate` and stop the application from booting. The same goes for
+`reservation_aud.origin_type` (`V15`), the native `origin_type`; its three origin columns are nullable
+and carry no `CHECK`, so a revision of a reservation without an origin reads it as `null`.
 
 ### Constraints
 
@@ -531,6 +554,7 @@ the entity maps it with `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`, so a `varchar` her
 - All quantities are constrained to non-negative or positive according to the domain rule.
 - `assembly_component` has a unique `(assembly_id, material_id)` constraint to prevent duplicated BOM lines. The API refuses a repeated material before reaching it (`400` on `components`), and an update replaces the BOM matched by material, so it never deletes and inserts again the line of the same material.
 - `reservation.released_at` must be set for every status other than `ACTIVE`, and must be `null` when status is `ACTIVE`. `V3` widened this from an explicit `RELEASED`/`CANCELLED` list when it added `CONSUMED`, so a future status cannot slip past it.
+- `reservation` and `stock_movement` require `origin_type`, `origin_id` and `origin_code` all set or all null, and the code not blank (`ck_reservation_origin_complete`, `ck_stock_movement_origin_complete`, `V15`). The API refuses a half origin before reaching it (`400`).
 - Foreign keys use restrictive deletes to preserve inventory history and auditability.
 - `stock_movement.related_movement_id` cannot point to itself.
 - `inventory_balance` has a unique `(material_id, warehouse_id)` constraint — it is what makes the `on conflict do nothing` insert safe — and three non-negative checks plus `chk_inventory_balance_available_matches_quantities`, which pins `available_quantity = physical_quantity - reserved_quantity`. A projection that could drift from its own definition would be worse than no projection.
@@ -552,6 +576,7 @@ the entity maps it with `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`, so a `varchar` her
 - `idx_stock_movement_type_occurred_at` supports filtering by movement type and time windows.
 - `idx_stock_movement_project_occurred_at` `(project_id, occurred_at DESC, id) WHERE project_id IS NOT NULL` (`V13`) is the ledger of a project. A project is a work with its season, so its movements sit together in time, and with the plain `idx_stock_movement_project_id` the planner walked the whole ledger by date looking for them: 34 ms for the current work, 3.5 s for one of a year ago, 6.8 s for one of the first (3.08 M movements). With it, 0.3 ms for the three and the count from the index. It replaced the plain one, which it covers (same leading column, same condition).
 - `idx_stock_movement_created_by_occurred_at` `(created_by, occurred_at DESC, id)` (`V14`) is the ledger of a user. The `user` filter is the exact username, compared with the column as it is (trimmed, case-sensitive, never `lower(created_by)`, which this index does not hold): first page / page 500 / count on 3 M movements, 0.3 / 3.8 / 0.2 ms for a user with 600 movements, 0.6 / 65 / 27 ms for a frequent one (2.8 %), 0.4 / 49 / 147 ms for the service account that wrote a third of the ledger, 0.1 ms for a name nobody has; 177 MB. Without the index the exact match alone still read the ledger (130–360 ms).
+- `idx_stock_movement_origin_code_occurred_at` `(origin_code, occurred_at DESC, id) WHERE origin_code IS NOT NULL` and `idx_reservation_origin_code_reserved_at` `(origin_code, reserved_at DESC, id) WHERE origin_code IS NOT NULL` (`V15`) are the ledger and the reservations of one maintenance order or production report, each list in its order. The `originCode` filter is the exact code, compared with the column as it is (trimmed, case-sensitive), like `user`. Partial, because entries, adjustments, transfers and everything older than `V15` have no origin. On 3 M movements (one in three with an origin) and 600 000 reservations (half with one), 50 000 codes, first page / count: the ledger of an order 153 / 152 ms (a parallel scan of the ledger) → 0.14 / 0.06 ms; its reservations 65 ms → 0.06 ms; a code that is nobody's 156 and 56 ms → 0.02 ms. `InventoryRepositoryDataJpaTest` asserts both definitions and that the plan of each list uses them.
 - `idx_stock_movement_supplier_id`, `idx_stock_movement_reservation_id`, and `idx_stock_movement_related_movement_id` support traceability queries.
 - `idx_reservation_reserved_at` `(reserved_at DESC, id)` is the reservation list in its order (106 ms → 0.4 ms on 500 000 reservations), and `idx_reservation_material_id` the reservations of a material in any status (49 ms → 0.2 ms): the partial index below only holds the active ones.
 - `idx_reservation_active_material_warehouse` is a partial index for active-reservation subtraction from available stock.

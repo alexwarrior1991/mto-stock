@@ -54,12 +54,28 @@ Swagger UI at `/swagger-ui.html`.
   stock it took is no longer there, so a retry after a timeout never reserves or takes the material
   out twice. The body is compared except its date: `reservedAt` and `occurredAt` do not count, so a
   client that stamps each attempt with its own time is still sending the same request, and the first
-  one's date stands. The same key with any other difference is `409 IDEM-001` and writes nothing; a
+  one's date stands. **`origin` does not count either**: a request left in doubt by a client that did
+  not send it yet, repeated with the same key once that client sends it, answers what the first one
+  created (as it was created, without an origin), not `409 IDEM-001`. The same key with any other difference is `409 IDEM-001` and writes nothing; a
   malformed key is `400 VAL-001`. Keys belong to the authenticated caller and to the operation: another
   client, or the same key on the other endpoint, is a different request. A write that fails
   (`409 STK-001`, `422`...) does not consume its key, so the retry runs as a first request. A key is
   remembered for 30 days after its first use (`app.idempotency.retention`); a retry after that is a
   new request, so retry within that window. Without the header, both endpoints behave as always.
+- **Origin.** `POST /reservations` and `POST /movements/outputs` take an optional
+  `"origin": {"type": "MAINTENANCE_ORDER", "id": "<uuid>", "code": "MO-000001"}`: the maintenance
+  order (`MAINTENANCE_ORDER`) or the production report (`PRODUCTION_REPORT`) the reservation or the
+  output comes from, with its id in its own service and its code (64 characters at most, stored
+  trimmed). The three go together or `origin` is not sent: with `origin` present and one of them
+  missing or blank it is `400 REQ-VALIDATION` on `origin.type`, `origin.id` or `origin.code`; a `type`
+  that does not exist is `400 REQ-400`. The reservation (`ReservationResponse`, also inside
+  `/revisions`) and the movement (`StockMovementResponse`) return `origin` with the same shape, or
+  `null` when there is none; a version of this service before `V15` does not send the key, and clients
+  read both the same. The output that consumes a reservation carries **the reservation's origin**
+  (`POST /reservations/{id}/consume`, or an output with `reservationId`); the one of the output
+  request stands only when the reservation has none. `PUT /reservations/{id}` neither takes it nor
+  changes it. What was written before has no origin; a movement still shows its `externalReference`.
+  The published events do not carry it.
 - **Security.** All of it needs a Keycloak token. `GET` and `HEAD` need `STOCK_READ`; `POST`, `PUT`
   and `PATCH` need `STOCK_WRITE`; `DELETE` needs `STOCK_DELETE`. Posting an adjustment needs
   `STOCK_ADJUST` **on top of** `STOCK_WRITE`, because it is the one write that moves the balance with
@@ -102,23 +118,23 @@ adjustment, which leaves both rows visible.
 | Method | Path | Notes |
 | --- | --- | --- |
 | `POST` | `/movements/entries` | Material into a warehouse. Optional `supplierId`. |
-| `POST` | `/movements/outputs` | Material out. Optional `projectId`; with a `reservationId` the movement consumes that reservation, and the quantity has to match it exactly. Optional `Idempotency-Key` (see Conventions). |
+| `POST` | `/movements/outputs` | Material out. Optional `projectId`; with a `reservationId` the movement consumes that reservation, and the quantity has to match it exactly. Optional `origin` and `Idempotency-Key` (see Conventions). |
 | `POST` | `/movements/adjustments` | `direction` is `POSITIVE` or `NEGATIVE`. Needs `STOCK_ADJUST`. |
 | `POST` | `/movements/transfers` | Between two warehouses. Answers `201` with **two** movements, the outgoing and the incoming one, linked by `related_movement_id`. |
 | `GET` | `/movements/{id}` | |
-| `GET` | `/movements` | `movementType`, `warehouseId`, `projectId`, `materialId`, `dateFrom`, `dateTo`, `user`. **`user` is the exact username** that registered the movement, as it reads in `audit.createdBy` (the `preferred_username` of the token: `almacen.operario`, `service-account-mto-maintenance-svc`; or `system` / `unknown`): trimmed, **case-sensitive**, no wildcards. A piece of a name (`operario`) or another case (`Almacen.Operario`) returns an empty page; blank does not filter. Until `V14` it was a case-insensitive "contains", which no index could serve and read the whole ledger on every page. |
+| `GET` | `/movements` | `movementType`, `warehouseId`, `projectId`, `materialId`, `dateFrom`, `dateTo`, `user`, `originCode`. **`originCode` is the exact code** of the order or the report the movement comes from (`MO-000001`): trimmed, case-sensitive, no wildcards, blank does not filter; a movement without an origin matches no code. **`user` is the exact username** that registered the movement, as it reads in `audit.createdBy` (the `preferred_username` of the token: `almacen.operario`, `service-account-mto-maintenance-svc`; or `system` / `unknown`): trimmed, **case-sensitive**, no wildcards. A piece of a name (`operario`) or another case (`Almacen.Operario`) returns an empty page; blank does not filter. Until `V14` it was a case-insensitive "contains", which no index could serve and read the whole ledger on every page. |
 
 ## Reservations
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `POST` | `/reservations` | Only reduces availability while `ACTIVE`. Optional `Idempotency-Key` (see Conventions). |
-| `PUT` | `/reservations/{id}` | Warehouse, project and quantity. Only on an `ACTIVE` reservation. |
+| `POST` | `/reservations` | Only reduces availability while `ACTIVE`. Optional `origin` and `Idempotency-Key` (see Conventions). |
+| `PUT` | `/reservations/{id}` | Warehouse, project and quantity. Only on an `ACTIVE` reservation. The origin stays as it was created. |
 | `DELETE` | `/reservations/{id}` | Cancels it — `CANCELLED`. Returns the reservation, not `204`. Needs `STOCK_DELETE`. |
 | `POST` | `/reservations/{id}/release` | Gives the stock back without it leaving — `RELEASED`. |
-| `POST` | `/reservations/{id}/consume` | The material left against it — `CONSUMED`. Writes the reservation's `OUTPUT` to the ledger (material, warehouse, project and quantity, with the reservation, without reference or notes). For a reference or notes, register `POST /movements/outputs` with the `reservationId` instead. |
+| `POST` | `/reservations/{id}/consume` | The material left against it — `CONSUMED`. Writes the reservation's `OUTPUT` to the ledger (material, warehouse, project and quantity, with the reservation and its origin, without reference or notes). For a reference or notes, register `POST /movements/outputs` with the `reservationId` instead. |
 | `GET` | `/reservations/{id}` | |
-| `GET` | `/reservations` | `warehouseId`, `status`, `projectId`, `materialId`. |
+| `GET` | `/reservations` | `warehouseId`, `status`, `projectId`, `materialId`, `originCode` (the exact code of the order or the report, as in `/movements`). |
 | `GET` | `/reservations/{id}/revisions` | |
 
 `DELETE` and the two `POST`s all end the reservation and all free the reserved quantity; they differ

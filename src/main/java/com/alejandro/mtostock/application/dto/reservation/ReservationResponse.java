@@ -1,5 +1,6 @@
 package com.alejandro.mtostock.application.dto.reservation;
 
+import com.alejandro.mtostock.application.dto.origin.OriginResponse;
 import com.alejandro.mtostock.application.dto.common.AuditMetadataResponse;
 import com.alejandro.mtostock.application.dto.material.MaterialSummaryResponse;
 import com.alejandro.mtostock.application.dto.project.ProjectSummaryResponse;
@@ -22,6 +23,7 @@ public record ReservationResponse(
         Instant reservedAt,
         Instant releasedAt,
         Boolean active,
+        OriginResponse origin,
         AuditMetadataResponse audit
 ) {
 }

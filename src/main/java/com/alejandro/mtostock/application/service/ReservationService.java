@@ -34,7 +34,8 @@ public interface ReservationService {
 
     ReservationResponse findById(UUID id);
 
-    PageResponse<ReservationResponse> search(UUID warehouseId, ReservationStatus status, UUID projectId, UUID materialId, Pageable pageable);
+    PageResponse<ReservationResponse> search(UUID warehouseId, ReservationStatus status, UUID projectId, UUID materialId,
+                                             String originCode, Pageable pageable);
 
     /**
      * Historial de cambios de la reserva: cada transición de estado y cada ajuste de cantidad.

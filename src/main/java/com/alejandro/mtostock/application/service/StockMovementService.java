@@ -46,5 +46,5 @@ public interface StockMovementService {
     StockMovementResponse findById(UUID id);
 
     PageResponse<StockMovementResponse> search(StockMovementType type, UUID warehouseId, UUID projectId, UUID materialId,
-                                               Instant from, Instant to, String user, Pageable pageable);
+                                               Instant from, Instant to, String user, String originCode, Pageable pageable);
 }

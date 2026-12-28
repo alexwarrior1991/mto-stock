@@ -2999,12 +2999,12 @@ class BusinessLayerTest {
 
     private static ReservationResponse reservationResponse(Reservation reservation) {
         return new ReservationResponse(reservation.getId(), null, null, null, reservation.getQuantity(),
-                ReservationStatusDto.ACTIVE, Instant.EPOCH, null, true, null);
+                ReservationStatusDto.ACTIVE, Instant.EPOCH, null, true, null, null);
     }
 
     private static StockMovementResponse movementResponse(StockMovement movement) {
         return new StockMovementResponse(movement.getId(), null, null, StockMovementTypeDto.OUTPUT, movement.getQuantity(),
-                movement.getQuantity().negate(), Instant.EPOCH, null, null, null, null, "MO-000001", null, null);
+                movement.getQuantity().negate(), Instant.EPOCH, null, null, null, null, "MO-000001", null, null, null);
     }
 
     private static AssemblyComponent component(Material material, String quantity) {

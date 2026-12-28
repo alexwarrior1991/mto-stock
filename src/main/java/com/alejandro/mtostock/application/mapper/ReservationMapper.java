@@ -27,6 +27,7 @@ import java.util.List;
                 WarehouseMapper.class,
                 ProjectMapper.class,
                 ReservationStatusMapper.class,
+                OriginMapper.class,
                 EntityReferenceFactory.class
         }
 )

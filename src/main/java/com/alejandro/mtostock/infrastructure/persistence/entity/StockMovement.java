@@ -1,6 +1,7 @@
 package com.alejandro.mtostock.infrastructure.persistence.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -44,7 +45,8 @@ import java.util.Objects;
                 @Index(name = "idx_stock_movement_related_movement_id", columnList = "related_movement_id"),
                 @Index(name = "idx_stock_movement_occurred_at", columnList = "occurred_at, id"),
                 @Index(name = "idx_stock_movement_material_occurred_at", columnList = "material_id, occurred_at, id"),
-                @Index(name = "idx_stock_movement_created_by_occurred_at", columnList = "created_by, occurred_at, id")
+                @Index(name = "idx_stock_movement_created_by_occurred_at", columnList = "created_by, occurred_at, id"),
+                @Index(name = "idx_stock_movement_origin_code_occurred_at", columnList = "origin_code, occurred_at, id")
         }
 )
 @Getter
@@ -105,6 +107,10 @@ public class StockMovement extends AuditableEntity {
 
     @Column(name = "notes", columnDefinition = "text")
     private String notes;
+
+    /** La orden o el parte del que viene; la salida que consume una reserva lleva el de la reserva. */
+    @Embedded
+    private Origin origin;
 
     public BigDecimal signedQuantity() {
         return type.applyTo(quantity);

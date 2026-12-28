@@ -1,6 +1,9 @@
 package com.alejandro.mtostock.infrastructure.web.controller;
 
 import com.alejandro.mtostock.application.dto.common.PageResponse;
+import com.alejandro.mtostock.application.dto.origin.OriginRequest;
+import com.alejandro.mtostock.application.dto.origin.OriginResponse;
+import com.alejandro.mtostock.application.dto.origin.OriginTypeDto;
 import com.alejandro.mtostock.application.dto.common.PageMetadataResponse;
 import com.alejandro.mtostock.application.dto.reservation.ReservationRequest;
 import com.alejandro.mtostock.application.dto.reservation.ReservationResponse;
@@ -34,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -179,7 +183,7 @@ class ReservationControllerMockMvcTest {
         UUID warehouseId = UUID.randomUUID();
         UUID projectId = UUID.randomUUID();
         ReservationResponse response = response(reservationId, materialId, warehouseId, projectId, ReservationStatus.ACTIVE);
-        when(reservationService.search(eq(warehouseId), eq(ReservationStatus.ACTIVE), eq(projectId), eq(materialId), any(PageRequest.class)))
+        when(reservationService.search(eq(warehouseId), eq(ReservationStatus.ACTIVE), eq(projectId), eq(materialId), eq("MO-000001"), any(PageRequest.class)))
                 .thenReturn(new PageResponse<>(List.of(response), new PageMetadataResponse(0, 20, 1, 1, true, true)));
 
         mockMvc.perform(get("/api/v1/inventory/reservations")
@@ -187,6 +191,7 @@ class ReservationControllerMockMvcTest {
                         .param("status", "ACTIVE")
                         .param("projectId", projectId.toString())
                         .param("materialId", materialId.toString())
+                        .param("originCode", "MO-000001")
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
@@ -229,7 +234,7 @@ class ReservationControllerMockMvcTest {
     void aSortTheListCannotOrderByIsABadRequest() throws Exception {
         PropertyReferenceException unknown = assertThrows(PropertyReferenceException.class,
                 () -> PropertyPath.from("nope", Reservation.class));
-        when(reservationService.search(any(), any(), any(), any(), any()))
+        when(reservationService.search(any(), any(), any(), any(), any(), any()))
                 .thenThrow(unknown)
                 .thenThrow(new InvalidDataAccessApiUsageException("Could not resolve attribute 'active' of 'Reservation'",
                         new PathElementException("Could not resolve attribute 'active' of 'Reservation'")));
@@ -257,7 +262,7 @@ class ReservationControllerMockMvcTest {
      */
     @Test
     void aRequestThatGetsNoDatabaseConnectionInTimeIs503WithRetryAfterAndAnyOtherDataFailureStaysA500() throws Exception {
-        when(reservationService.search(any(), any(), any(), any(), any()))
+        when(reservationService.search(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new org.springframework.transaction.CannotCreateTransactionException("Could not open JPA EntityManager for transaction",
                         new java.sql.SQLTransientConnectionException("HikariPool-1 - Connection is not available, request timed out after 10000ms")))
                 .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("Unable to acquire JDBC Connection"))
@@ -283,7 +288,7 @@ class ReservationControllerMockMvcTest {
      */
     @Test
     void aDataAccessMisuseThatIsNotASortStaysAServerError() throws Exception {
-        when(reservationService.search(any(), any(), any(), any(), any()))
+        when(reservationService.search(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new InvalidDataAccessApiUsageException("detached entity passed to persist: Reservation"));
 
         mockMvc.perform(get("/api/v1/inventory/reservations"))
@@ -334,7 +339,7 @@ class ReservationControllerMockMvcTest {
      */
     @Test
     void aParameterOfTheWrongTypeIsABadRequestAndAPageThatIsNotANumberIsTheDefaultOne() throws Exception {
-        when(reservationService.search(any(), any(), any(), any(), any()))
+        when(reservationService.search(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageResponse<>(List.of(), new PageMetadataResponse(0, 20, 0, 0, true, true)));
 
         mockMvc.perform(get("/api/v1/inventory/reservations/{id}", "not-a-uuid"))
@@ -424,6 +429,95 @@ class ReservationControllerMockMvcTest {
         assertEquals("kept", request.getValue().notes());
     }
 
+    /**
+     * El origen llega entero al servicio en las dos rutas que lo aceptan, con el codigo recortado, y
+     * la respuesta lo devuelve con la misma forma; sin el, la clave va a {@code null}.
+     */
+    @Test
+    void theOriginReachesTheServiceOnBothRoutesAndComesBackInTheResponse() throws Exception {
+        UUID reservationId = UUID.randomUUID();
+        UUID materialId = UUID.randomUUID();
+        UUID warehouseId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        ReservationResponse plain = response(reservationId, materialId, warehouseId, projectId, ReservationStatus.ACTIVE);
+        ReservationResponse withOrigin = new ReservationResponse(plain.id(), plain.material(), plain.warehouse(), plain.project(),
+                plain.quantity(), plain.status(), plain.reservedAt(), plain.releasedAt(), plain.active(),
+                new OriginResponse(OriginTypeDto.MAINTENANCE_ORDER, orderId, "MO-000001"), null);
+        when(reservationService.create(any(), any())).thenReturn(withOrigin);
+        when(reservationService.findById(reservationId)).thenReturn(plain);
+        when(stockMovementService.registerOutput(any(), any())).thenReturn(null);
+
+        mockMvc.perform(post("/api/v1/inventory/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"materialId": "%s", "warehouseId": "%s", "projectId": "%s", "quantity": 2,
+                                 "origin": {"type": "MAINTENANCE_ORDER", "id": "%s", "code": " MO-000001 "}}
+                                """.formatted(materialId, warehouseId, projectId, orderId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.origin.type").value("MAINTENANCE_ORDER"))
+                .andExpect(jsonPath("$.origin.id").value(orderId.toString()))
+                .andExpect(jsonPath("$.origin.code").value("MO-000001"));
+        mockMvc.perform(get("/api/v1/inventory/reservations/{id}", reservationId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.origin").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(post("/api/v1/inventory/movements/outputs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"materialId": "%s", "warehouseId": "%s", "quantity": 1,
+                         "origin": {"type": "PRODUCTION_REPORT", "id": "%s", "code": "PR-000001"}}
+                        """.formatted(materialId, warehouseId, orderId)));
+
+        ArgumentCaptor<ReservationRequest> reservation = ArgumentCaptor.forClass(ReservationRequest.class);
+        verify(reservationService).create(reservation.capture(), any());
+        assertEquals(new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, orderId, "MO-000001"), reservation.getValue().origin());
+        ArgumentCaptor<StockMovementOutputRequest> output = ArgumentCaptor.forClass(StockMovementOutputRequest.class);
+        verify(stockMovementService).registerOutput(output.capture(), any());
+        assertEquals(new OriginRequest(OriginTypeDto.PRODUCTION_REPORT, orderId, "PR-000001"), output.getValue().origin());
+    }
+
+    /**
+     * Un origen a medias es un 400 sobre lo que falta, en las dos rutas, sin llegar al servicio: sin
+     * id, sin codigo (o en blanco) o sin tipo. Un tipo que no existe tampoco pasa.
+     */
+    @Test
+    void aHalfOriginIsABadRequestOnBothRoutes() throws Exception {
+        UUID id = UUID.randomUUID();
+        Map<String, String> halves = Map.of(
+                "{\"type\": \"MAINTENANCE_ORDER\", \"code\": \"MO-000001\"}", "origin.id",
+                "{\"type\": \"MAINTENANCE_ORDER\", \"id\": \"%s\"}".formatted(id), "origin.code",
+                "{\"type\": \"MAINTENANCE_ORDER\", \"id\": \"%s\", \"code\": \"  \"}".formatted(id), "origin.code",
+                "{\"id\": \"%s\", \"code\": \"MO-000001\"}".formatted(id), "origin.type");
+        for (Map.Entry<String, String> half : halves.entrySet()) {
+            mockMvc.perform(post("/api/v1/inventory/reservations")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"materialId": "%s", "warehouseId": "%s", "projectId": "%s", "quantity": 2, "origin": %s}
+                                    """.formatted(id, id, id, half.getKey())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("REQ-VALIDATION"))
+                    .andExpect(jsonPath("$.validationErrors", hasSize(1)))
+                    .andExpect(jsonPath("$.validationErrors[0].field").value(half.getValue()));
+            mockMvc.perform(post("/api/v1/inventory/movements/outputs")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"materialId": "%s", "warehouseId": "%s", "quantity": 1, "origin": %s}
+                                    """.formatted(id, id, half.getKey())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("REQ-VALIDATION"))
+                    .andExpect(jsonPath("$.validationErrors", hasSize(1)))
+                    .andExpect(jsonPath("$.validationErrors[0].field").value(half.getValue()));
+        }
+        mockMvc.perform(post("/api/v1/inventory/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"materialId": "%s", "warehouseId": "%s", "projectId": "%s", "quantity": 2,
+                                 "origin": {"type": "SOMETHING_ELSE", "id": "%s", "code": "X-1"}}
+                                """.formatted(id, id, id, id)))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(reservationService, stockMovementService);
+    }
+
     private static ReservationResponse response(UUID reservationId,
                                                 UUID materialId,
                                                 UUID warehouseId,
@@ -439,6 +533,7 @@ class ReservationControllerMockMvcTest {
                 Instant.parse("2026-08-01T10:00:00Z"),
                 null,
                 status == ReservationStatus.ACTIVE,
+                null,
                 null
         );
     }

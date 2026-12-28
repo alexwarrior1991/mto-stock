@@ -1,6 +1,7 @@
 package com.alejandro.mtostock.infrastructure.persistence.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -42,7 +43,8 @@ import java.util.Objects;
                 @Index(name = "idx_reservation_warehouse_status", columnList = "warehouse_id, status"),
                 @Index(name = "idx_reservation_reserved_at", columnList = "reserved_at, id"),
                 @Index(name = "idx_reservation_material_id", columnList = "material_id"),
-                @Index(name = "idx_reservation_project_reserved_at", columnList = "project_id, reserved_at, id")
+                @Index(name = "idx_reservation_project_reserved_at", columnList = "project_id, reserved_at, id"),
+                @Index(name = "idx_reservation_origin_code_reserved_at", columnList = "origin_code, reserved_at, id")
         }
 )
 @Getter
@@ -92,6 +94,10 @@ public class Reservation extends AuditableEntity {
 
     @Column(name = "released_at")
     private Instant releasedAt;
+
+    /** La orden o el parte que la pidio; se pone al crearla y ninguna transicion lo cambia. */
+    @Embedded
+    private Origin origin;
 
     public boolean isActive() {
         return ReservationStatus.ACTIVE == status;

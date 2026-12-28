@@ -1,5 +1,6 @@
 package com.alejandro.mtostock.application.dto.stock;
 
+import com.alejandro.mtostock.application.dto.origin.OriginResponse;
 import com.alejandro.mtostock.application.dto.common.AuditMetadataResponse;
 import com.alejandro.mtostock.application.dto.material.MaterialSummaryResponse;
 import com.alejandro.mtostock.application.dto.project.ProjectSummaryResponse;
@@ -28,6 +29,7 @@ public record StockMovementResponse(
         StockMovementSummaryResponse relatedMovement,
         String externalReference,
         String notes,
+        OriginResponse origin,
         AuditMetadataResponse audit
 ) {
 }
