@@ -87,7 +87,7 @@ class RestControllerLayerTest {
         when(materialService.create(request)).thenReturn(material);
         when(materialService.search("cop", "MAT", "Copper", true, warehouseId, false, pageable)).thenReturn(materialPage);
         when(materialService.calculateStock(materialId, warehouseId)).thenReturn(stock);
-        when(stockMovementService.search(null, warehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", pageable)).thenReturn(movementPage);
+        when(stockMovementService.search(null, warehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", null, pageable)).thenReturn(movementPage);
 
         var createResponse = controller.create(request);
         var searchResponse = controller.search("cop", "MAT", "Copper", true, warehouseId, false, pageable);
@@ -102,7 +102,7 @@ class RestControllerLayerTest {
         verify(materialService).create(request);
         verify(materialService).search("cop", "MAT", "Copper", true, warehouseId, false, pageable);
         verify(materialService).calculateStock(materialId, warehouseId);
-        verify(stockMovementService).search(null, warehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", pageable);
+        verify(stockMovementService).search(null, warehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", null, pageable);
     }
 
     @Test
@@ -129,7 +129,7 @@ class RestControllerLayerTest {
         when(stockMovementService.registerEntry(entry)).thenReturn(movement);
         when(stockMovementService.registerAdjustment(adjustment)).thenReturn(movement);
         when(stockMovementService.findById(movementId)).thenReturn(movement);
-        when(stockMovementService.search(StockMovementType.ENTRY, sourceWarehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", pageable)).thenReturn(movements);
+        when(stockMovementService.search(StockMovementType.ENTRY, sourceWarehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", "MO-000001", pageable)).thenReturn(movements);
 
         var warehouseTransferResponse = warehouseController.transfer(transfer);
         var movementTransferResponse = stockMovementController.transfer(transfer);
@@ -137,7 +137,7 @@ class RestControllerLayerTest {
         var adjustmentResponse = stockMovementController.adjustment(adjustment);
         var findResponse = stockMovementController.findById(movementId);
         var searchResponse = stockMovementController.search(StockMovementType.ENTRY, sourceWarehouseId, null, materialId,
-                Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", pageable);
+                Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", "MO-000001", pageable);
 
         assertEquals(HttpStatus.CREATED, warehouseTransferResponse.getStatusCode());
         assertEquals(HttpStatus.CREATED, movementTransferResponse.getStatusCode());
@@ -149,7 +149,7 @@ class RestControllerLayerTest {
         verify(stockMovementService).registerEntry(entry);
         verify(stockMovementService).registerAdjustment(adjustment);
         verify(stockMovementService).findById(movementId);
-        verify(stockMovementService).search(StockMovementType.ENTRY, sourceWarehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", pageable);
+        verify(stockMovementService).search(StockMovementType.ENTRY, sourceWarehouseId, null, materialId, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), "operator", "MO-000001", pageable);
     }
 
     @Test
@@ -192,7 +192,7 @@ class RestControllerLayerTest {
         when(reservationService.create(request, null)).thenReturn(reservation);
         when(reservationService.release(reservationId)).thenReturn(reservation);
         when(reservationService.consume(reservationId)).thenReturn(reservation);
-        when(reservationService.search(warehouseId, ReservationStatus.ACTIVE, projectId, materialId, pageable)).thenReturn(reservations);
+        when(reservationService.search(warehouseId, ReservationStatus.ACTIVE, projectId, materialId, "MO-000001", pageable)).thenReturn(reservations);
 
         var availabilityResponse = assemblyController.availability(assemblyId, warehouseId);
         var productionCapacityResponse = assemblyController.productionCapacity(assemblyId, warehouseId);
@@ -200,7 +200,7 @@ class RestControllerLayerTest {
         var createResponse = reservationController.create(request, null);
         var releaseResponse = reservationController.release(reservationId);
         var consumeResponse = reservationController.consume(reservationId);
-        var searchResponse = reservationController.search(warehouseId, ReservationStatus.ACTIVE, projectId, materialId, pageable);
+        var searchResponse = reservationController.search(warehouseId, ReservationStatus.ACTIVE, projectId, materialId, "MO-000001", pageable);
 
         assertSame(availability, availabilityResponse.getBody());
         assertSame(availability, productionCapacityResponse.getBody());
@@ -214,7 +214,7 @@ class RestControllerLayerTest {
         verify(reservationService).create(request, null);
         verify(reservationService).release(reservationId);
         verify(reservationService).consume(reservationId);
-        verify(reservationService).search(warehouseId, ReservationStatus.ACTIVE, projectId, materialId, pageable);
+        verify(reservationService).search(warehouseId, ReservationStatus.ACTIVE, projectId, materialId, "MO-000001", pageable);
     }
 
     @Test
@@ -287,12 +287,12 @@ class RestControllerLayerTest {
 
     private static StockMovementResponse stockMovementResponse(UUID id) {
         return new StockMovementResponse(id, null, null, null, BigDecimal.ONE, BigDecimal.ONE, Instant.EPOCH,
-                null, null, null, null, "REF-001", "movement", null);
+                null, null, null, null, "REF-001", "movement", null, null);
     }
 
     private static ReservationResponse reservationResponse(UUID id) {
         return new ReservationResponse(id, null, null, null, BigDecimal.ONE, ReservationStatusDto.ACTIVE,
-                Instant.EPOCH, null, true, null);
+                Instant.EPOCH, null, true, null, null);
     }
 
     private static MaterialStockResponse materialStockResponse() {

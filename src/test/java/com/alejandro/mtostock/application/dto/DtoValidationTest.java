@@ -11,12 +11,16 @@ import com.alejandro.mtostock.application.dto.stock.StockMovementAdjustmentReque
 import com.alejandro.mtostock.application.dto.stock.StockMovementEntryRequest;
 import com.alejandro.mtostock.application.dto.stock.StockMovementOutputRequest;
 import com.alejandro.mtostock.application.dto.stock.StockMovementTransferRequest;
+import com.alejandro.mtostock.application.dto.origin.OriginRequest;
+import com.alejandro.mtostock.application.dto.origin.OriginTypeDto;
+import com.alejandro.mtostock.application.dto.reservation.ReservationRequest;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -120,6 +124,35 @@ class DtoValidationTest {
         assertEquals(" PO-1 ", new StockMovementEntryRequest(id, id, null, one, null, " PO-1 ", null).externalReference());
         assertTrue(validator.validate(new StockMovementEntryRequest(id, id, null, one, null, "x".repeat(129), null)).stream()
                 .anyMatch(violation -> "externalReference".contentEquals(violation.getPropertyPath().toString())));
+    }
+
+    /**
+     * El origen es opcional entero: sin el, las dos peticiones pasan, y con el van los tres (tipo, id y
+     * codigo, que se guarda recortado y cabe en 64). Lo que falta se dice con su ruta.
+     */
+    @Test
+    void anOriginGoesWholeOrNotAtAllOnAReservationAndOnAnOutput() {
+        UUID id = UUID.randomUUID();
+        BigDecimal one = BigDecimal.ONE;
+        OriginRequest whole = new OriginRequest(OriginTypeDto.PRODUCTION_REPORT, id, " PR-000001 ");
+
+        assertEquals("PR-000001", whole.code());
+        assertTrue(validator.validate(new ReservationRequest(id, id, id, one, null)).isEmpty());
+        assertTrue(validator.validate(new ReservationRequest(id, id, id, one, null, whole)).isEmpty());
+        assertTrue(validator.validate(new StockMovementOutputRequest(id, id, null, null, one, null, null, null)).isEmpty());
+        assertTrue(validator.validate(new StockMovementOutputRequest(id, id, null, null, one, null, null, null, whole)).isEmpty());
+        Map<OriginRequest, String> halves = Map.of(
+                new OriginRequest(null, id, "MO-000001"), "origin.type",
+                new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, null, "MO-000001"), "origin.id",
+                new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, id, null), "origin.code",
+                new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, id, "   "), "origin.code",
+                new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, id, "x".repeat(65)), "origin.code");
+        halves.forEach((half, path) -> {
+            assertEquals(List.of(path), validator.validate(new ReservationRequest(id, id, id, one, null, half)).stream()
+                    .map(violation -> violation.getPropertyPath().toString()).toList());
+            assertEquals(List.of(path), validator.validate(new StockMovementOutputRequest(id, id, null, null, one, null, null, null, half)).stream()
+                    .map(violation -> violation.getPropertyPath().toString()).toList());
+        });
     }
 
     @Test

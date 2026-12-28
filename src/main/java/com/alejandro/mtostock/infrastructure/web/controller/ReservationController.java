@@ -162,7 +162,7 @@ public class ReservationController {
     /**
      * Searches reservations by lifecycle and ownership filters.
      */
-    @Operation(summary = "Search reservations", description = "Searches reservations by warehouse, status, project and material.")
+    @Operation(summary = "Search reservations", description = "Searches reservations by warehouse, status, project, material and origin code.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Reservation page returned"),
             @ApiResponse(responseCode = "400", description = "Invalid filter", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -174,9 +174,10 @@ public class ReservationController {
             @Parameter(description = "Reservation status filter", example = "ACTIVE") @RequestParam(required = false) ReservationStatus status,
             @Parameter(description = "Project UUID filter") @RequestParam(required = false) UUID projectId,
             @Parameter(description = "Material UUID filter") @RequestParam(required = false) UUID materialId,
+            @Parameter(description = "Origin filter: the exact code of the maintenance order or production report the reservation comes from, trimmed and case-sensitive", example = "MO-000001") @RequestParam(required = false) String originCode,
             @PageableDefault(size = 20) Pageable pageable) {
         LOGGER.debug("HTTP request to search reservations");
-        return ResponseEntity.ok(reservationService.search(warehouseId, status, projectId, materialId, pageable));
+        return ResponseEntity.ok(reservationService.search(warehouseId, status, projectId, materialId, originCode, pageable));
     }
 
     /**

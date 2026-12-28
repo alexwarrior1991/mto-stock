@@ -3,7 +3,12 @@ package com.alejandro.mtostock.infrastructure.persistence.audit;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Assembly;
 import com.alejandro.mtostock.infrastructure.persistence.entity.AssemblyComponent;
 import com.alejandro.mtostock.infrastructure.persistence.entity.AuditableEntity;
+import com.alejandro.mtostock.application.dto.origin.OriginResponse;
+import com.alejandro.mtostock.application.dto.origin.OriginTypeDto;
+import com.alejandro.mtostock.application.mapper.OriginMapperImpl;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Material;
+import com.alejandro.mtostock.infrastructure.persistence.entity.Origin;
+import com.alejandro.mtostock.infrastructure.persistence.entity.OriginType;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Project;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Reservation;
 import com.alejandro.mtostock.infrastructure.persistence.entity.ReservationStatus;
@@ -44,6 +49,7 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -281,6 +287,58 @@ class EnversAuditDataJpaTest extends PostgreSQLTestContainer {
         // El codigo se lee dentro de la transaccion: el proyecto es una relacion perezosa.
         assertEquals("EP-8", reading(reader ->
                 reader.find(Reservation.class, id, revisions.getFirst()).getProject().getCode()));
+    }
+
+    /**
+     * El historial de una reserva trae su origen en cada revision, tal como se creo: cambiarle la
+     * cantidad y consumirla no lo tocan. Y el de una reserva sin origen (todas las de antes de
+     * {@code V15}) lo trae a {@code null}, sin romperse: en {@code reservation_aud} son tres columnas
+     * nulas. Se lee tambien como lo pinta {@code GET /reservations/{id}/revisions}, con el mapper.
+     */
+    @Test
+    void theHistoryOfAReservationCarriesItsOriginAndOneWithoutItReadsNoOrigin() {
+        UUID orderId = UUID.randomUUID();
+        UUID[] ids = inTransactionReturning(em -> {
+            Material material = material("MAT-AUD-6", "Insulator");
+            Warehouse warehouse = warehouse("WH-AUD-4");
+            Project project = project("PRJ-AUD-4");
+            em.persist(material);
+            em.persist(warehouse);
+            em.persist(project);
+            Reservation withOrigin = Reservation.builder().material(material).warehouse(warehouse).project(project)
+                    .quantity(new BigDecimal("3.000000"))
+                    .origin(new Origin(OriginType.MAINTENANCE_ORDER, orderId, "MO-000001"))
+                    .build();
+            Reservation without = Reservation.builder().material(material).warehouse(warehouse).project(project)
+                    .quantity(new BigDecimal("2.000000")).build();
+            audit(withOrigin);
+            audit(without);
+            em.persist(withOrigin);
+            em.persist(without);
+            return new UUID[] {withOrigin.getId(), without.getId()};
+        });
+        inTransaction(em -> em.find(Reservation.class, ids[0]).setQuantity(new BigDecimal("4.000000")));
+        inTransaction(em -> em.find(Reservation.class, ids[0]).consume(Instant.parse("2026-08-02T10:00:00Z")));
+        inTransaction(em -> em.find(Reservation.class, ids[1]).cancel(Instant.parse("2026-08-02T10:00:00Z")));
+
+        List<Number> revisions = reading(reader -> reader.getRevisions(Reservation.class, ids[0]));
+        assertEquals(3, revisions.size());
+        for (Number revision : revisions) {
+            assertEquals(new Origin(OriginType.MAINTENANCE_ORDER, orderId, "MO-000001"),
+                    reading(reader -> reader.find(Reservation.class, ids[0], revision)).getOrigin());
+        }
+        assertEquals(new OriginResponse(OriginTypeDto.MAINTENANCE_ORDER, orderId, "MO-000001"), new OriginMapperImpl()
+                .toResponse(reading(reader -> reader.find(Reservation.class, ids[0], revisions.getLast())).getOrigin()));
+
+        List<Number> plainRevisions = reading(reader -> reader.getRevisions(Reservation.class, ids[1]));
+        assertEquals(2, plainRevisions.size());
+        for (Number revision : plainRevisions) {
+            Reservation plain = reading(reader -> reader.find(Reservation.class, ids[1], revision));
+            assertNull(plain.getOrigin());
+            assertNull(new OriginMapperImpl().toResponse(plain.getOrigin()));
+        }
+        assertEquals(List.of("MAINTENANCE_ORDER"), inTransactionReturning(em -> em.createNativeQuery(
+                "select distinct origin_type::text from reservation_aud where id = :id").setParameter("id", ids[0]).getResultList()));
     }
 
     /**

@@ -55,4 +55,13 @@ public final class StockMovementSpecification {
     public static Specification<StockMovement> createdByEquals(String user) {
         return SpecificationUtils.equalsText("createdBy", user);
     }
+
+    /**
+     * Los apuntes de una orden o de un parte: su codigo exacto ({@code MO-000001}), recortado y
+     * distinguiendo mayusculas, como el usuario. Lo sirve {@code idx_stock_movement_origin_code_occurred_at}
+     * ({@code V15}).
+     */
+    public static Specification<StockMovement> originCodeEquals(String originCode) {
+        return SpecificationUtils.embeddedTextEquals("origin", "code", originCode);
+    }
 }

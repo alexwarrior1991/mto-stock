@@ -104,6 +104,10 @@ class StockMovementServiceImpl implements StockMovementService {
             inventoryBalanceService.decreasePhysicalAndAvailable(request.materialId(), request.warehouseId(), request.quantity());
         }
         movement.setReservation(reservation);
+        // La salida de una reserva viene de donde vino la reserva; la de la peticion solo vale si la reserva no dice nada.
+        if (reservation != null && reservation.getOrigin() != null) {
+            movement.setOrigin(reservation.getOrigin().copy());
+        }
         normalizeOccurredAt(movement);
         StockMovement savedMovement = stockMovementRepository.save(movement);
         if (reservation != null) {
@@ -148,6 +152,7 @@ class StockMovementServiceImpl implements StockMovementService {
                 .warehouse(reservation.getWarehouse())
                 .project(reservation.getProject())
                 .reservation(reservation)
+                .origin(reservation.getOrigin() == null ? null : reservation.getOrigin().copy())
                 .quantity(reservation.getQuantity())
                 .occurredAt(Instant.now())
                 .build();
@@ -167,14 +172,15 @@ class StockMovementServiceImpl implements StockMovementService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<StockMovementResponse> search(StockMovementType type, UUID warehouseId, UUID projectId, UUID materialId,
-                                                      Instant from, Instant to, String user, Pageable pageable) {
+                                                      Instant from, Instant to, String user, String originCode, Pageable pageable) {
         Specification<StockMovement> specification = Specification.where(StockMovementSpecification.typeEquals(type))
                 .and(StockMovementSpecification.warehouseIdEquals(warehouseId))
                 .and(StockMovementSpecification.projectIdEquals(projectId))
                 .and(StockMovementSpecification.materialIdEquals(materialId))
                 .and(StockMovementSpecification.occurredAtFrom(from))
                 .and(StockMovementSpecification.occurredAtTo(to))
-                .and(StockMovementSpecification.createdByEquals(user));
+                .and(StockMovementSpecification.createdByEquals(user))
+                .and(StockMovementSpecification.originCodeEquals(originCode));
         return stockMovementMapper.toPageResponse(stockMovementRepository.findAll(specification, pageable));
     }
 

@@ -7,6 +7,8 @@ import com.alejandro.mtostock.infrastructure.persistence.entity.IdempotentOperat
 import com.alejandro.mtostock.infrastructure.persistence.entity.IdempotentRequest;
 import com.alejandro.mtostock.infrastructure.persistence.entity.InventoryBalance;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Material;
+import com.alejandro.mtostock.infrastructure.persistence.entity.Origin;
+import com.alejandro.mtostock.infrastructure.persistence.entity.OriginType;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Project;
 import com.alejandro.mtostock.infrastructure.persistence.entity.Reservation;
 import com.alejandro.mtostock.infrastructure.persistence.entity.ReservationStatus;
@@ -309,6 +311,7 @@ class InventoryRepositoryDataJpaTest extends PostgreSQLTestContainer {
                 com.alejandro.mtostock.application.mapper.SupplierMapperImpl.class,
                 com.alejandro.mtostock.application.mapper.ProjectMapperImpl.class,
                 com.alejandro.mtostock.application.mapper.ReservationStatusMapperImpl.class,
+                com.alejandro.mtostock.application.mapper.OriginMapperImpl.class,
                 com.alejandro.mtostock.application.mapper.StockMovementTypeMapperImpl.class,
                 com.alejandro.mtostock.application.mapper.ReservationMapperImpl.class,
                 com.alejandro.mtostock.application.mapper.StockMovementMapperImpl.class,
@@ -396,6 +399,13 @@ class InventoryRepositoryDataJpaTest extends PostgreSQLTestContainer {
         assertTrue(indexes.get("idx_stock_movement_created_by_occurred_at").endsWith("(created_by, occurred_at DESC, id)"),
                 indexes.get("idx_stock_movement_created_by_occurred_at"));
 
+        assertTrue(indexes.get("idx_stock_movement_origin_code_occurred_at")
+                        .endsWith("(origin_code, occurred_at DESC, id) WHERE (origin_code IS NOT NULL)"),
+                indexes.get("idx_stock_movement_origin_code_occurred_at"));
+        assertTrue(indexes.get("idx_reservation_origin_code_reserved_at")
+                        .endsWith("(origin_code, reserved_at DESC, id) WHERE (origin_code IS NOT NULL)"),
+                indexes.get("idx_reservation_origin_code_reserved_at"));
+
         assertFalse(indexes.containsKey("idx_inventory_balance_material_id"));
         assertFalse(indexes.containsKey("idx_inventory_balance_material_warehouse"));
         assertTrue(indexes.get("uq_inventory_balance_material_warehouse").contains("UNIQUE"));
@@ -436,6 +446,115 @@ class InventoryRepositoryDataJpaTest extends PostgreSQLTestContainer {
         assertEquals(List.of("service-account-mto-maintenance-svc"), registeredBy.apply("service-account-mto-maintenance-svc"));
         assertEquals(3, registeredBy.apply(" ").size(), "Blank does not filter");
         assertEquals(3, registeredBy.apply(null).size());
+    }
+
+    /**
+     * El filtro {@code originCode} de las reservas y del libro ({@code V15}) es el codigo exacto de la
+     * orden o del parte, como el usuario del libro: recortado, distinguiendo mayusculas, y en blanco no
+     * filtra; lo que no tiene origen no sale con ningun codigo. Y lo sirve su indice: la consulta de
+     * cada lista en su orden, sin poder recorrer la tabla, sale por el indice parcial del codigo (si la
+     * condicion de la consulta no implicara la del indice, PostgreSQL no podria usarlo).
+     */
+    @Test
+    void theOriginCodeFilterIsTheExactCodeOnBothListsAndItsIndexServesIt() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Material material = persist(material("ORG-" + suffix, "Origin filter material"));
+        Warehouse warehouse = persist(warehouse("ORG-" + suffix));
+        Project project = persist(project("ORG-" + suffix));
+        String orderCode = "MO-" + suffix;
+        String reportCode = "PR-" + suffix;
+        UUID orderId = UUID.randomUUID();
+        Instant at = Instant.parse("2026-08-01T10:00:00Z");
+        Reservation ofTheOrder = reservation(material, warehouse, project, "1.000000", ReservationStatus.ACTIVE);
+        ofTheOrder.setOrigin(new Origin(OriginType.MAINTENANCE_ORDER, orderId, orderCode));
+        persist(ofTheOrder);
+        Reservation ofTheReport = reservation(material, warehouse, project, "1.000000", ReservationStatus.ACTIVE);
+        ofTheReport.setOrigin(new Origin(OriginType.PRODUCTION_REPORT, UUID.randomUUID(), reportCode));
+        persist(ofTheReport);
+        persist(reservation(material, warehouse, project, "1.000000", ReservationStatus.ACTIVE));
+        StockMovement outputOfTheOrder = movement(material, warehouse, project, StockMovementType.OUTPUT, "1.000000", at);
+        outputOfTheOrder.setOrigin(new Origin(OriginType.MAINTENANCE_ORDER, orderId, orderCode));
+        persist(outputOfTheOrder);
+        StockMovement outputOfTheReport = movement(material, warehouse, project, StockMovementType.OUTPUT, "1.000000", at);
+        outputOfTheReport.setOrigin(new Origin(OriginType.PRODUCTION_REPORT, UUID.randomUUID(), reportCode));
+        persist(outputOfTheReport);
+        persist(movement(material, warehouse, null, StockMovementType.ENTRY, "5.000000", at));
+        flushAndClear();
+        java.util.function.Function<String, List<UUID>> reservationsOf = code -> reservationRepository
+                .findAll(ReservationSpecification.materialIdEquals(material.getId()).and(ReservationSpecification.originCodeEquals(code)),
+                        PageRequest.of(0, 50, Sort.by(Sort.Order.desc("reservedAt"), Sort.Order.asc("id"))))
+                .map(Reservation::getId).getContent();
+        java.util.function.Function<String, List<UUID>> movementsOf = code -> stockMovementRepository
+                .findAll(StockMovementSpecification.materialIdEquals(material.getId()).and(StockMovementSpecification.originCodeEquals(code)),
+                        PageRequest.of(0, 50, Sort.by(Sort.Order.desc("occurredAt"), Sort.Order.asc("id"))))
+                .map(StockMovement::getId).getContent();
+
+        assertEquals(List.of(ofTheOrder.getId()), reservationsOf.apply(orderCode));
+        assertEquals(List.of(ofTheOrder.getId()), reservationsOf.apply("  " + orderCode + " "), "Trimmed");
+        assertEquals(List.of(ofTheReport.getId()), reservationsOf.apply(reportCode));
+        assertEquals(List.of(), reservationsOf.apply("MO-"), "A piece of the code finds nothing");
+        assertEquals(List.of(), reservationsOf.apply(orderCode.toLowerCase()), "Case-sensitive");
+        assertEquals(3, reservationsOf.apply(" ").size(), "Blank does not filter");
+        assertEquals(3, reservationsOf.apply(null).size());
+        assertEquals(List.of(outputOfTheOrder.getId()), movementsOf.apply(orderCode));
+        assertEquals(List.of(outputOfTheOrder.getId()), movementsOf.apply(" " + orderCode + "  "), "Trimmed");
+        assertEquals(List.of(outputOfTheReport.getId()), movementsOf.apply(reportCode));
+        assertEquals(List.of(), movementsOf.apply("MO-"));
+        assertEquals(List.of(), movementsOf.apply(orderCode.toLowerCase()));
+        assertEquals(3, movementsOf.apply(" ").size());
+        assertEquals(3, movementsOf.apply(null).size());
+
+        Reservation read = reservationRepository.findById(ofTheOrder.getId()).orElseThrow();
+        assertEquals(new Origin(OriginType.MAINTENANCE_ORDER, orderId, orderCode), read.getOrigin());
+        assertNull(reservationRepository.findById(reservationsOf.apply(null).stream()
+                .filter(id -> !id.equals(ofTheOrder.getId()) && !id.equals(ofTheReport.getId())).findFirst().orElseThrow())
+                .orElseThrow().getOrigin(), "Three null columns are no origin");
+
+        entityManager.createNativeQuery("set local enable_seqscan = off").executeUpdate();
+        assertTrue(plan("select id from reservation where origin_code = '" + orderCode + "' order by reserved_at desc, id limit 20")
+                .contains("idx_reservation_origin_code_reserved_at"));
+        assertTrue(plan("select id from stock_movement where origin_code = '" + orderCode + "' order by occurred_at desc, id limit 20")
+                .contains("idx_stock_movement_origin_code_occurred_at"));
+        assertTrue(plan("select count(id) from stock_movement where origin_code = '" + orderCode + "'")
+                .contains("idx_stock_movement_origin_code_occurred_at"));
+    }
+
+    /**
+     * O van los tres o ninguno, tambien para quien escribe sin pasar por la API: un origen sin su id, o
+     * con el codigo en blanco, lo rechaza el {@code CHECK} de cada tabla.
+     */
+    @Test
+    void aHalfOriginIsRefusedByTheCheckOfBothTables() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Material material = persist(material("ORG-" + suffix, "Half origin material"));
+        Warehouse warehouse = persist(warehouse("ORG-" + suffix));
+        Project project = persist(project("ORG-" + suffix));
+        Reservation reservation = persist(reservation(material, warehouse, project, "1.000000", ReservationStatus.ACTIVE));
+        StockMovement movement = persist(movement(material, warehouse, null, StockMovementType.ENTRY, "1.000000", Instant.parse("2026-08-01T10:00:00Z")));
+        entityManager.flush();
+
+        for (String half : List.of(
+                "update reservation set origin_type = 'MAINTENANCE_ORDER', origin_code = 'MO-000001' where id = :id",
+                "update reservation set origin_id = gen_random_uuid() where id = :id",
+                "update reservation set origin_type = 'MAINTENANCE_ORDER', origin_id = gen_random_uuid(), origin_code = '  ' where id = :id",
+                "update stock_movement set origin_type = 'PRODUCTION_REPORT', origin_id = gen_random_uuid() where id = :id",
+                "update stock_movement set origin_code = 'PR-000001' where id = :id")) {
+            UUID id = half.contains("update reservation") ? reservation.getId() : movement.getId();
+            entityManager.createNativeQuery("savepoint half_origin").executeUpdate();
+            PersistenceException refused = assertThrows(PersistenceException.class,
+                    () -> entityManager.createNativeQuery(half).setParameter("id", id).executeUpdate(), half);
+            assertTrue(String.valueOf(refused.getMessage()).contains("_origin_complete"), refused.getMessage());
+            entityManager.createNativeQuery("rollback to savepoint half_origin").executeUpdate();
+        }
+        assertEquals(1, entityManager.createNativeQuery(
+                        "update reservation set origin_type = 'MAINTENANCE_ORDER', origin_id = gen_random_uuid(), origin_code = 'MO-000001' where id = :id")
+                .setParameter("id", reservation.getId()).executeUpdate());
+    }
+
+    /** El plan de una consulta, entero, en una linea. */
+    private String plan(String sql) {
+        List<?> lines = entityManager.createNativeQuery("explain " + sql).getResultList();
+        return lines.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(" "));
     }
 
     /**

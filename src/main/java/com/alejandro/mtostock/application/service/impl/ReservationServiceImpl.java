@@ -102,11 +102,13 @@ class ReservationServiceImpl implements ReservationService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ReservationResponse> search(UUID warehouseId, ReservationStatus status, UUID projectId, UUID materialId, Pageable pageable) {
+    public PageResponse<ReservationResponse> search(UUID warehouseId, ReservationStatus status, UUID projectId, UUID materialId,
+                                                    String originCode, Pageable pageable) {
         Specification<Reservation> specification = Specification.where(ReservationSpecification.warehouseIdEquals(warehouseId))
                 .and(ReservationSpecification.statusEquals(status))
                 .and(ReservationSpecification.projectIdEquals(projectId))
-                .and(ReservationSpecification.materialIdEquals(materialId));
+                .and(ReservationSpecification.materialIdEquals(materialId))
+                .and(ReservationSpecification.originCodeEquals(originCode));
         return reservationMapper.toPageResponse(reservationRepository.findAll(specification, pageable));
     }
 

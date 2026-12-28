@@ -1,5 +1,11 @@
 package com.alejandro.mtostock.application.service.impl;
 
+import com.alejandro.mtostock.application.dto.origin.OriginRequest;
+import com.alejandro.mtostock.application.dto.origin.OriginResponse;
+import com.alejandro.mtostock.application.dto.origin.OriginTypeDto;
+import com.alejandro.mtostock.application.mapper.OriginMapperImpl;
+import com.alejandro.mtostock.infrastructure.persistence.entity.Origin;
+import com.alejandro.mtostock.infrastructure.persistence.entity.OriginType;
 import com.alejandro.mtostock.application.dto.assembly.AssemblyComponentRequest;
 import com.alejandro.mtostock.application.dto.assembly.AssemblyRequest;
 import com.alejandro.mtostock.application.dto.assembly.AssemblyResponse;
@@ -63,6 +69,7 @@ import com.alejandro.mtostock.support.PostgreSQLTestContainer;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
@@ -81,6 +88,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -93,6 +101,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.mockito.Mockito.mock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -426,6 +435,157 @@ class InboxIdempotencyDataJpaTest extends PostgreSQLTestContainer {
                 stock.material().getId(), stock.warehouse().getId(), BigDecimal.ZERO)));
     }
 
+    /**
+     * El origen no cuenta en la huella: una petición que se quedó en duda antes de que quien llama
+     * supiera mandarlo se repite, ya desplegado, con la misma clave y con el origen, y recibe lo que
+     * creó la primera, no un 409 {@code IDEM-001}. Vale para la reserva y para la salida, y lo creado
+     * sigue como se creó, sin origen: no se inventa después.
+     */
+    @Test
+    void aRetryThatNowCarriesTheOriginIsTheSameRequestAndNotAConflict() {
+        Stock stock = stock("10.000000");
+        ReservationServiceImpl reservations = reservationService();
+        StockMovementServiceImpl movements = stockMovementService();
+        UUID materialId = stock.material().getId();
+        UUID warehouseId = stock.warehouse().getId();
+        UUID projectId = stock.project().getId();
+        OriginRequest origin = new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, UUID.randomUUID(), "MO-000001");
+
+        ReservationResponse reserved = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("4.000000"), null), "line-1:reserve");
+        StockMovementResponse output = movements.registerOutput(new StockMovementOutputRequest(materialId, warehouseId, projectId, null,
+                new BigDecimal("3.000000"), null, "MO-000001", "Maintenance order MO-000001"), "line-2:output");
+        entityManager.flush();
+        entityManager.clear();
+        ReservationResponse reservedAgain = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("4.000000"), null, origin), "line-1:reserve");
+        StockMovementResponse outputAgain = movements.registerOutput(new StockMovementOutputRequest(materialId, warehouseId, projectId, null,
+                new BigDecimal("3.000000"), null, "MO-000001", "Maintenance order MO-000001", origin), "line-2:output");
+
+        assertEquals(reserved.id(), reservedAgain.id());
+        assertNull(reservedAgain.origin());
+        assertEquals(output.id(), outputAgain.id());
+        assertNull(outputAgain.origin());
+        assertEquals(1, reservationRepository.findAll(ReservationSpecification.materialIdEquals(materialId)).size());
+        assertEquals(1, outputsOf(stock).size());
+        assertEquals(0, new BigDecimal("7").compareTo(inventoryBalanceRepository.calculatePhysicalQuantity(materialId, warehouseId, BigDecimal.ZERO)));
+        assertEquals(0, new BigDecimal("4").compareTo(inventoryBalanceRepository.calculateReservedQuantity(materialId, warehouseId, BigDecimal.ZERO)));
+
+        // Y al revés: con origen la primera vez, el reintento sin él devuelve lo creado, con su origen.
+        ReservationResponse withOrigin = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("1.000000"), null, origin), "line-3:reserve");
+        entityManager.flush();
+        entityManager.clear();
+        ReservationResponse withOriginAgain = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("1.000000"), null), "line-3:reserve");
+        assertEquals(withOrigin.id(), withOriginAgain.id());
+        assertEquals(new OriginResponse(OriginTypeDto.MAINTENANCE_ORDER, origin.id(), "MO-000001"), withOriginAgain.origin());
+
+        // Lo demás sigue contando: otra cantidad con la misma clave es otra petición.
+        assertThrows(IdempotencyKeyConflictException.class, () -> reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("5.000000"), null, origin), "line-1:reserve"));
+    }
+
+    /**
+     * Una reserva con origen, consumida por sus dos caminos: {@code /consume} y una salida con
+     * {@code reservationId}. La salida que queda en el libro lleva el origen de la reserva en los dos,
+     * aunque la petición de salida traiga otro; y se encuentra por su código, como la reserva.
+     */
+    @Test
+    void theOutputThatConsumesAReservationInheritsItsOriginOnBothPaths() {
+        Stock stock = ledgerStock("10.000000");
+        ReservationServiceImpl reservations = reservationService();
+        StockMovementServiceImpl movements = stockMovementService();
+        UUID materialId = stock.material().getId();
+        UUID warehouseId = stock.warehouse().getId();
+        UUID projectId = stock.project().getId();
+        UUID orderId = UUID.randomUUID();
+        OriginRequest order = new OriginRequest(OriginTypeDto.MAINTENANCE_ORDER, orderId, "MO-000042");
+        OriginResponse expected = new OriginResponse(OriginTypeDto.MAINTENANCE_ORDER, orderId, "MO-000042");
+        ReservationResponse consumedDirectly = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("4.000000"), null, order), null);
+        ReservationResponse consumedByAnOutput = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("2.000000"), null, order), null);
+        assertEquals(expected, consumedDirectly.origin());
+        entityManager.flush();
+        entityManager.clear();
+
+        ReservationResponse consumed = reservations.consume(consumedDirectly.id());
+        StockMovementResponse output = movements.registerOutput(new StockMovementOutputRequest(materialId, warehouseId, projectId,
+                consumedByAnOutput.id(), new BigDecimal("2.000000"), null, "MO-000042", null,
+                new OriginRequest(OriginTypeDto.PRODUCTION_REPORT, UUID.randomUUID(), "PR-000009")), null);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(ReservationStatusDto.CONSUMED, consumed.status());
+        assertEquals(expected, consumed.origin());
+        assertEquals(expected, output.origin());
+        List<StockMovement> outputs = outputsOf(stock);
+        assertEquals(2, outputs.size());
+        for (StockMovement written : outputs) {
+            assertEquals(new Origin(OriginType.MAINTENANCE_ORDER, orderId, "MO-000042"), written.getOrigin());
+        }
+        assertEquals(Set.of(consumedDirectly.id(), consumedByAnOutput.id()),
+                outputs.stream().map(written -> written.getReservation().getId()).collect(Collectors.toSet()));
+        assertEquals(2, movements.search(null, null, null, materialId, null, null, null, " MO-000042 ", PageRequest.of(0, 20)).content().size());
+        assertEquals(0, movements.search(null, null, null, materialId, null, null, null, "PR-000009", PageRequest.of(0, 20)).content().size());
+        assertEquals(2, reservations.search(null, null, null, materialId, "MO-000042", PageRequest.of(0, 20)).content().size());
+        // La entrada con la que empezó el almacén no viene de ninguna orden.
+        assertEquals(3, movements.search(null, null, null, materialId, null, null, null, null, PageRequest.of(0, 20)).content().size());
+        assertEquals(0, new BigDecimal("4").compareTo(ledgerTotal(stock)));
+    }
+
+    /**
+     * Sin origen en la reserva vale el de la petición de salida, y una salida directa guarda el suyo.
+     * Una reserva sin origen consumida con {@code /consume} deja una salida sin él: no se inventa.
+     * Y modificar una reserva ({@code PUT}) no toca su origen.
+     */
+    @Test
+    void theOriginOfTheRequestStandsOnlyWhenTheReservationHasNoneAndAnUpdateKeepsIt() {
+        Stock stock = ledgerStock("10.000000");
+        ReservationServiceImpl reservations = reservationService();
+        StockMovementServiceImpl movements = stockMovementService();
+        UUID materialId = stock.material().getId();
+        UUID warehouseId = stock.warehouse().getId();
+        UUID projectId = stock.project().getId();
+        UUID reportId = UUID.randomUUID();
+        OriginRequest report = new OriginRequest(OriginTypeDto.PRODUCTION_REPORT, reportId, "PR-000007");
+        OriginResponse expected = new OriginResponse(OriginTypeDto.PRODUCTION_REPORT, reportId, "PR-000007");
+        ReservationResponse plain = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("1.000000"), null), null);
+        ReservationResponse plainToo = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("1.000000"), null), null);
+        ReservationResponse ofTheReport = reservations.create(
+                new ReservationRequest(materialId, warehouseId, projectId, new BigDecimal("2.000000"), null, report), null);
+        entityManager.flush();
+        entityManager.clear();
+
+        StockMovementResponse withTheRequestsOrigin = movements.registerOutput(new StockMovementOutputRequest(materialId, warehouseId,
+                projectId, plain.id(), new BigDecimal("1.000000"), null, null, null, report), null);
+        StockMovementResponse direct = movements.registerOutput(new StockMovementOutputRequest(materialId, warehouseId,
+                projectId, null, new BigDecimal("3.000000"), null, "PR-000007", null, report), null);
+        StockMovementResponse directWithout = movements.registerOutput(new StockMovementOutputRequest(materialId, warehouseId,
+                projectId, null, new BigDecimal("1.000000"), null, "PR-000008", null), null);
+        reservations.consume(plainToo.id());
+        ReservationResponse updated = reservations.update(ofTheReport.id(),
+                new ReservationUpdateRequest(warehouseId, projectId, new BigDecimal("3.000000")));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertNull(plain.origin());
+        assertEquals(expected, withTheRequestsOrigin.origin());
+        assertEquals(expected, direct.origin());
+        assertNull(directWithout.origin());
+        assertEquals("PR-000008", directWithout.externalReference());
+        StockMovement ofThePlainReservation = outputsOf(stock).stream()
+                .filter(written -> written.getReservation() != null && written.getReservation().getId().equals(plainToo.id()))
+                .findFirst().orElseThrow();
+        assertNull(ofThePlainReservation.getOrigin());
+        assertEquals(expected, updated.origin());
+        assertEquals(0, new BigDecimal("3").compareTo(updated.quantity()));
+        assertEquals(expected, reservations.findById(ofTheReport.id()).origin());
+    }
+
     /** Un segundo consumo de la misma reserva es un 422 y no escribe nada: ni otra salida ni otro descuento. */
     @Test
     void aSecondConsumeOfTheSameReservationIsRefusedAndWritesNothing() {
@@ -720,7 +880,7 @@ class InboxIdempotencyDataJpaTest extends PostgreSQLTestContainer {
         EntityReferenceFactory references = new EntityReferenceFactory();
         StockMovementMapper mapper = new StockMovementMapperImpl(auditable, new MaterialMapperImpl(auditable, references),
                 new WarehouseMapperImpl(auditable, references), new SupplierMapperImpl(auditable, references),
-                new ProjectMapperImpl(auditable, references), reservationMapper(), new StockMovementTypeMapperImpl(), references);
+                new ProjectMapperImpl(auditable, references), reservationMapper(), new OriginMapperImpl(), new StockMovementTypeMapperImpl(), references);
         return new StockMovementServiceImpl(stockMovementRepository, materialRepository, warehouseRepository, supplierRepository,
                 projectRepository, reservationRepository, mapper, balanceService(), validationService(), reservationEngine(),
                 idempotentRequestService(), new NoOpDomainEventPublisher());
@@ -757,7 +917,7 @@ class InboxIdempotencyDataJpaTest extends PostgreSQLTestContainer {
         EntityReferenceFactory references = new EntityReferenceFactory();
         return new ReservationMapperImpl(auditable, new MaterialMapperImpl(auditable, references),
                 new WarehouseMapperImpl(auditable, references), new ProjectMapperImpl(auditable, references),
-                new ReservationStatusMapperImpl(), references);
+                new ReservationStatusMapperImpl(), new OriginMapperImpl(), references);
     }
 
     private record Stock(Material material, Warehouse warehouse, Project project) {

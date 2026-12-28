@@ -158,7 +158,7 @@ public class StockMovementController {
     /**
      * Searches movement history using composable filters.
      */
-    @Operation(summary = "Search movement history", description = "Searches stock movements by type, warehouse, project, material, date range and user.")
+    @Operation(summary = "Search movement history", description = "Searches stock movements by type, warehouse, project, material, date range, user and origin code.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Movement page returned"),
             @ApiResponse(responseCode = "400", description = "Invalid filter", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -173,8 +173,9 @@ public class StockMovementController {
             @Parameter(description = "Inclusive movement date-time lower bound") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dateFrom,
             @Parameter(description = "Inclusive movement date-time upper bound") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dateTo,
             @Parameter(description = "Audit user filter: the exact username that registered the movement, trimmed and case-sensitive", example = "warehouse.operator") @RequestParam(required = false) String user,
+            @Parameter(description = "Origin filter: the exact code of the maintenance order or production report the movement comes from, trimmed and case-sensitive", example = "MO-000001") @RequestParam(required = false) String originCode,
             @PageableDefault(size = 20) Pageable pageable) {
         LOGGER.debug("HTTP request to search stock movements");
-        return ResponseEntity.ok(stockMovementService.search(movementType, warehouseId, projectId, materialId, dateFrom, dateTo, user, pageable));
+        return ResponseEntity.ok(stockMovementService.search(movementType, warehouseId, projectId, materialId, dateFrom, dateTo, user, originCode, pageable));
     }
 }
